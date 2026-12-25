@@ -1,3 +1,4 @@
+
 package com.timemaster.ai
 
 import android.app.DatePickerDialog
@@ -22,6 +23,7 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
+import java.util.UUID
 
 data class Task(
     val title: String,
@@ -29,7 +31,8 @@ data class Task(
     val startTime: String,
     val endTime: String,
     val priority: String,
-    val description: String
+    val description: String,
+    val id: String = UUID.randomUUID().toString()
 )
 
 class MainActivity : ComponentActivity() {
@@ -64,12 +67,15 @@ fun loadTasks(context: Context): List<Task> {
 
             result.add(
                 Task(
-                    item.getString("title"),
-                    item.getString("date"),
-                    item.getString("startTime"),
-                    item.getString("endTime"),
-                    item.getString("priority"),
-                    item.getString("description")
+                    title = item.getString("title"),
+                    date = item.getString("date"),
+                    startTime = item.getString("startTime"),
+                    endTime = item.getString("endTime"),
+                    priority = item.getString("priority"),
+                    description = item.getString("description"),
+                    id = item.optString("id")
+                        .takeIf { it.isNotBlank() }
+                        ?: UUID.randomUUID().toString()
                 )
             )
         }
@@ -86,6 +92,7 @@ fun saveTasks(context: Context, tasks: List<Task>) {
     tasks.forEach { task ->
         val item = JSONObject()
 
+        item.put("id", task.id)
         item.put("title", task.title)
         item.put("date", task.date)
         item.put("startTime", task.startTime)
@@ -103,6 +110,16 @@ fun saveTasks(context: Context, tasks: List<Task>) {
         .apply()
 }
 
+fun currentDate(): String {
+    val c = Calendar.getInstance()
+    return String.format(
+        "%04d/%02d/%02d",
+        c.get(Calendar.YEAR),
+        c.get(Calendar.MONTH) + 1,
+        c.get(Calendar.DAY_OF_MONTH)
+    )
+}
+
 @Composable
 fun TimeMasterHome() {
 
@@ -112,8 +129,16 @@ fun TimeMasterHome() {
         mutableStateOf(loadTasks(context))
     }
 
-    var showAddDialog by remember {
+    var showEditorDialog by remember {
         mutableStateOf(false)
+    }
+
+    var editingTask by remember {
+        mutableStateOf<Task?>(null)
+    }
+
+    var taskToDelete by remember {
+        mutableStateOf<Task?>(null)
     }
 
     var showShiftDialog by remember {
@@ -121,13 +146,7 @@ fun TimeMasterHome() {
     }
 
     val today = remember {
-        val c = Calendar.getInstance()
-        String.format(
-            "%04d/%02d/%02d",
-            c.get(Calendar.YEAR),
-            c.get(Calendar.MONTH) + 1,
-            c.get(Calendar.DAY_OF_MONTH)
-        )
+        currentDate()
     }
 
     val todayTasks = tasks.filter { it.date == today }
@@ -255,7 +274,35 @@ fun TimeMasterHome() {
                                 Text("توضیحات: ${task.description}")
                             }
 
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(8.dp))
+
+                            Row(
+                                horizontalArrangement =
+                                    Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        editingTask = task
+                                        showEditorDialog = true
+                                    }
+                                ) {
+                                    Text("ویرایش")
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        taskToDelete = task
+                                    },
+                                    colors = ButtonDefaults.outlinedButtonColors(
+                                        contentColor =
+                                            MaterialTheme.colorScheme.error
+                                    )
+                                ) {
+                                    Text("حذف")
+                                }
+                            }
+
+                            Spacer(Modifier.height(12.dp))
                         }
                     }
                 }
@@ -265,7 +312,8 @@ fun TimeMasterHome() {
 
             Button(
                 onClick = {
-                    showAddDialog = true
+                    editingTask = null
+                    showEditorDialog = true
                 },
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(30.dp)
@@ -289,16 +337,75 @@ fun TimeMasterHome() {
         }
     }
 
-    if (showAddDialog) {
-        AddTaskDialog(
+    if (showEditorDialog) {
+        TaskEditorDialog(
+            initialTask = editingTask,
             onDismiss = {
-                showAddDialog = false
+                showEditorDialog = false
+                editingTask = null
             },
-            onSave = { task ->
-                val updated = tasks + task
+            onSave = { updatedTask ->
+                val updated = if (editingTask == null) {
+                    tasks + updatedTask
+                } else {
+                    tasks.map { oldTask ->
+                        if (oldTask.id == updatedTask.id)
+                            updatedTask
+                        else
+                            oldTask
+                    }
+                }
+
                 tasks = updated
                 saveTasks(context, updated)
-                showAddDialog = false
+
+                showEditorDialog = false
+                editingTask = null
+            }
+        )
+    }
+
+    val deletingTask = taskToDelete
+
+    if (deletingTask != null) {
+        AlertDialog(
+            onDismissRequest = {
+                taskToDelete = null
+            },
+            title = {
+                Text("حذف برنامه")
+            },
+            text = {
+                Text(
+                    "آیا مطمئنی می‌خواهی برنامه «${deletingTask.title}» را حذف کنی؟"
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val updated = tasks.filterNot {
+                            it.id == deletingTask.id
+                        }
+
+                        tasks = updated
+                        saveTasks(context, updated)
+                        taskToDelete = null
+                    }
+                ) {
+                    Text(
+                        "بله، حذف شود",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        taskToDelete = null
+                    }
+                ) {
+                    Text("انصراف")
+                }
             }
         )
     }
@@ -330,41 +437,44 @@ fun TimeMasterHome() {
 }
 
 @Composable
-fun AddTaskDialog(
+fun TaskEditorDialog(
+    initialTask: Task?,
     onDismiss: () -> Unit,
     onSave: (Task) -> Unit
 ) {
 
     val context = LocalContext.current
 
-    var title by remember { mutableStateOf("") }
-    var description by remember { mutableStateOf("") }
+    var title by remember(initialTask?.id) {
+        mutableStateOf(initialTask?.title ?: "")
+    }
+
+    var description by remember(initialTask?.id) {
+        mutableStateOf(initialTask?.description ?: "")
+    }
 
     val calendar = remember {
         Calendar.getInstance()
     }
 
-    var date by remember {
-        mutableStateOf(
-            String.format(
-                "%04d/%02d/%02d",
-                calendar.get(Calendar.YEAR),
-                calendar.get(Calendar.MONTH) + 1,
-                calendar.get(Calendar.DAY_OF_MONTH)
-            )
-        )
+    var date by remember(initialTask?.id) {
+        mutableStateOf(initialTask?.date ?: currentDate())
     }
 
-    var startTime by remember {
-        mutableStateOf("09:00")
+    var startTime by remember(initialTask?.id) {
+        mutableStateOf(initialTask?.startTime ?: "09:00")
     }
 
-    var endTime by remember {
-        mutableStateOf("10:00")
+    var endTime by remember(initialTask?.id) {
+        mutableStateOf(initialTask?.endTime ?: "10:00")
     }
 
-    var priority by remember {
-        mutableStateOf("متوسط")
+    var priority by remember(initialTask?.id) {
+        mutableStateOf(initialTask?.priority ?: "متوسط")
+    }
+
+    var showError by remember {
+        mutableStateOf(false)
     }
 
     AlertDialog(
@@ -372,7 +482,10 @@ fun AddTaskDialog(
 
         title = {
             Text(
-                "افزودن برنامه جدید",
+                if (initialTask == null)
+                    "افزودن برنامه جدید"
+                else
+                    "ویرایش برنامه",
                 fontWeight = FontWeight.Bold
             )
         },
@@ -387,8 +500,13 @@ fun AddTaskDialog(
 
                 OutlinedTextField(
                     value = title,
-                    onValueChange = { title = it },
-                    label = { Text("عنوان برنامه") },
+                    onValueChange = {
+                        title = it
+                        showError = false
+                    },
+                    label = {
+                        Text("عنوان برنامه")
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -421,17 +539,19 @@ fun AddTaskDialog(
 
                 OutlinedButton(
                     onClick = {
+                        val parts = startTime.split(":")
+                        val hour = parts.getOrNull(0)?.toIntOrNull() ?: 9
+                        val minute = parts.getOrNull(1)?.toIntOrNull() ?: 0
+
                         TimePickerDialog(
                             context,
-                            { _, hour, minute ->
+                            { _, h, m ->
                                 startTime = String.format(
-                                    "%02d:%02d",
-                                    hour,
-                                    minute
+                                    "%02d:%02d", h, m
                                 )
                             },
-                            9,
-                            0,
+                            hour,
+                            minute,
                             true
                         ).show()
                     },
@@ -444,17 +564,19 @@ fun AddTaskDialog(
 
                 OutlinedButton(
                     onClick = {
+                        val parts = endTime.split(":")
+                        val hour = parts.getOrNull(0)?.toIntOrNull() ?: 10
+                        val minute = parts.getOrNull(1)?.toIntOrNull() ?: 0
+
                         TimePickerDialog(
                             context,
-                            { _, hour, minute ->
+                            { _, h, m ->
                                 endTime = String.format(
-                                    "%02d:%02d",
-                                    hour,
-                                    minute
+                                    "%02d:%02d", h, m
                                 )
                             },
-                            10,
-                            0,
+                            hour,
+                            minute,
                             true
                         ).show()
                     },
@@ -490,33 +612,58 @@ fun AddTaskDialog(
 
                 OutlinedTextField(
                     value = description,
-                    onValueChange = { description = it },
-                    label = { Text("توضیحات (اختیاری)") },
+                    onValueChange = {
+                        description = it
+                    },
+                    label = {
+                        Text("توضیحات (اختیاری)")
+                    },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                     maxLines = 4
                 )
+
+                if (showError) {
+                    Spacer(Modifier.height(8.dp))
+
+                    Text(
+                        "عنوان را وارد کن و ساعت پایان باید بعد از شروع باشد.",
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         },
 
         confirmButton = {
             TextButton(
                 onClick = {
-                    if (title.isNotBlank() && endTime > startTime) {
+                    if (
+                        title.isNotBlank() &&
+                        endTime > startTime
+                    ) {
                         onSave(
                             Task(
-                                title.trim(),
-                                date,
-                                startTime,
-                                endTime,
-                                priority,
-                                description.trim()
+                                title = title.trim(),
+                                date = date,
+                                startTime = startTime,
+                                endTime = endTime,
+                                priority = priority,
+                                description = description.trim(),
+                                id = initialTask?.id
+                                    ?: UUID.randomUUID().toString()
                             )
                         )
+                    } else {
+                        showError = true
                     }
                 }
             ) {
-                Text("ذخیره برنامه")
+                Text(
+                    if (initialTask == null)
+                        "ذخیره برنامه"
+                    else
+                        "ذخیره تغییرات"
+                )
             }
         },
 

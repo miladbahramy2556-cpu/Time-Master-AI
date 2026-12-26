@@ -29,18 +29,89 @@ import java.util.Calendar
 import java.util.UUID
 import kotlinx.coroutines.launch
 
-private val TimeMasterGoldScheme = darkColorScheme(
-    primary = Color(0xFFD4AF37),
-    onPrimary = Color(0xFF111111),
-    secondary = Color(0xFFFFD700),
-    background = Color(0xFF101010),
-    onBackground = Color(0xFFF5F5F5),
-    surface = Color(0xFF1C1C1C),
-    onSurface = Color(0xFFF5F5F5),
-    surfaceVariant = Color(0xFF292929),
-    onSurfaceVariant = Color(0xFFBDBDBD),
-    error = Color(0xFFFF5252)
-)
+// --------------------------------------------------
+// THEME SYSTEM
+// --------------------------------------------------
+
+private const val THEME_GOLD = 0
+private const val THEME_BLUE = 1
+private const val THEME_LIGHT = 2
+private const val THEME_TEAL = 3
+
+private fun getThemeScheme(id: Int): ColorScheme {
+    return when (id) {
+
+        THEME_BLUE -> darkColorScheme(
+            primary = Color(0xFF55B9FF),
+            onPrimary = Color(0xFF071B2D),
+            secondary = Color(0xFF82D4FF),
+            background = Color(0xFF0D1928),
+            onBackground = Color(0xFFF2F6FC),
+            surface = Color(0xFF14263A),
+            onSurface = Color(0xFFF2F6FC),
+            surfaceVariant = Color(0xFF20364D),
+            onSurfaceVariant = Color(0xFFB7C9DB),
+            error = Color(0xFFFF5252)
+        )
+
+        THEME_LIGHT -> lightColorScheme(
+            primary = Color(0xFF2463C7),
+            onPrimary = Color.White,
+            secondary = Color(0xFF3986E8),
+            background = Color(0xFFF1F6FF),
+            onBackground = Color(0xFF172B4D),
+            surface = Color(0xFFFFFFFF),
+            onSurface = Color(0xFF172B4D),
+            surfaceVariant = Color(0xFFE1EAF8),
+            onSurfaceVariant = Color(0xFF52647D),
+            error = Color(0xFFBA1A1A)
+        )
+
+        THEME_TEAL -> darkColorScheme(
+            primary = Color(0xFF52D6AD),
+            onPrimary = Color(0xFF06251D),
+            secondary = Color(0xFF8AEBD0),
+            background = Color(0xFF102C27),
+            onBackground = Color(0xFFF0FFF9),
+            surface = Color(0xFF193A33),
+            onSurface = Color(0xFFF0FFF9),
+            surfaceVariant = Color(0xFF285148),
+            onSurfaceVariant = Color(0xFFB5D9CE),
+            error = Color(0xFFFF6B6B)
+        )
+
+        else -> darkColorScheme(
+            primary = Color(0xFFD4AF37),
+            onPrimary = Color(0xFF111111),
+            secondary = Color(0xFFFFD700),
+            background = Color(0xFF101010),
+            onBackground = Color(0xFFF5F5F5),
+            surface = Color(0xFF1C1C1C),
+            onSurface = Color(0xFFF5F5F5),
+            surfaceVariant = Color(0xFF292929),
+            onSurfaceVariant = Color(0xFFBDBDBD),
+            error = Color(0xFFFF5252)
+        )
+    }
+}
+
+private fun saveAppearance(
+    context: Context,
+    themeId: Int,
+    animations: Boolean
+) {
+    context.getSharedPreferences(
+        "TimeMasterAppearance",
+        Context.MODE_PRIVATE
+    ).edit()
+        .putInt("theme_id", themeId)
+        .putBoolean("animations", animations)
+        .apply()
+}
+
+// --------------------------------------------------
+// DATA MODEL
+// --------------------------------------------------
 
 data class Task(
     val title: String,
@@ -53,7 +124,14 @@ data class Task(
     val completed: Boolean = false
 )
 
-fun taskDurationMinutes(startTime: String, endTime: String): Int {
+// --------------------------------------------------
+// DATE AND TIME FUNCTIONS
+// --------------------------------------------------
+
+fun taskDurationMinutes(
+    startTime: String,
+    endTime: String
+): Int {
     return try {
         val start = startTime.split(":")
         val end = endTime.split(":")
@@ -84,6 +162,7 @@ fun formatTaskDuration(minutes: Int): String {
 
 fun currentDate(): String {
     val c = Calendar.getInstance()
+
     return String.format(
         java.util.Locale.US,
         "%04d/%02d/%02d",
@@ -92,6 +171,10 @@ fun currentDate(): String {
         c.get(Calendar.DAY_OF_MONTH)
     )
 }
+
+// --------------------------------------------------
+// TASK STORAGE
+// --------------------------------------------------
 
 fun loadTasks(context: Context): List<Task> {
     val prefs = context.getSharedPreferences(
@@ -156,7 +239,12 @@ fun saveTasks(context: Context, tasks: List<Task>) {
         .apply()
 }
 
+// --------------------------------------------------
+// MAIN ACTIVITY
+// --------------------------------------------------
+
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -164,16 +252,65 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(
                 LocalLayoutDirection provides LayoutDirection.Rtl
             ) {
-                MaterialTheme(colorScheme = TimeMasterGoldScheme) {
-                    TimeMasterHome()
-                }
+                TimeMasterApp()
             }
         }
     }
 }
 
 @Composable
-fun TimeMasterHome() {
+fun TimeMasterApp() {
+
+    val context = LocalContext.current
+
+    val appearancePrefs = remember {
+        context.getSharedPreferences(
+            "TimeMasterAppearance",
+            Context.MODE_PRIVATE
+        )
+    }
+
+    var themeId by remember {
+        mutableIntStateOf(
+            appearancePrefs.getInt("theme_id", THEME_GOLD)
+        )
+    }
+
+    var animations by remember {
+        mutableStateOf(
+            appearancePrefs.getBoolean("animations", true)
+        )
+    }
+
+    MaterialTheme(
+        colorScheme = getThemeScheme(themeId)
+    ) {
+        TimeMasterHome(
+            themeId = themeId,
+            animations = animations,
+            onThemeChange = {
+                themeId = it
+                saveAppearance(context, themeId, animations)
+            },
+            onAnimationChange = {
+                animations = it
+                saveAppearance(context, themeId, animations)
+            }
+        )
+    }
+}
+
+// --------------------------------------------------
+// HOME AND NAVIGATION
+// --------------------------------------------------
+
+@Composable
+fun TimeMasterHome(
+    themeId: Int,
+    animations: Boolean,
+    onThemeChange: (Int) -> Unit,
+    onAnimationChange: (Boolean) -> Unit
+) {
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -231,13 +368,14 @@ fun TimeMasterHome() {
         "progress" -> "آمار و پیشرفت"
         "shifts" -> "مدیریت شیفت‌ها"
         "settings" -> "تنظیمات"
+        "appearance" -> "ظاهر برنامه"
         else -> "Time Master"
     }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
-
         drawerContent = {
+
             ModalDrawerSheet(
                 drawerContainerColor = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.width(300.dp)
@@ -246,7 +384,7 @@ fun TimeMasterHome() {
                 Spacer(Modifier.height(24.dp))
 
                 Text(
-                    text = "TIME MASTER",
+                    "TIME MASTER",
                     modifier = Modifier.padding(20.dp),
                     fontSize = 25.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -254,7 +392,7 @@ fun TimeMasterHome() {
                 )
 
                 Text(
-                    text = "مدیریت زمان و زندگی",
+                    "مدیریت زمان و زندگی",
                     modifier = Modifier.padding(
                         start = 20.dp,
                         end = 20.dp,
@@ -266,42 +404,50 @@ fun TimeMasterHome() {
                 HorizontalDivider()
 
                 DrawerItem(
-                    title = "🏠  داشبورد امروز",
-                    selected = selectedPage == "dashboard"
+                    "🏠  داشبورد امروز",
+                    selectedPage == "dashboard"
                 ) {
                     selectedPage = "dashboard"
                     scope.launch { drawerState.close() }
                 }
 
                 DrawerItem(
-                    title = "📋  برنامه‌های من",
-                    selected = selectedPage == "tasks"
+                    "📋  برنامه‌های من",
+                    selectedPage == "tasks"
                 ) {
                     selectedPage = "tasks"
                     scope.launch { drawerState.close() }
                 }
 
                 DrawerItem(
-                    title = "📊  آمار و پیشرفت",
-                    selected = selectedPage == "progress"
+                    "📊  آمار و پیشرفت",
+                    selectedPage == "progress"
                 ) {
                     selectedPage = "progress"
                     scope.launch { drawerState.close() }
                 }
 
                 DrawerItem(
-                    title = "🕒  مدیریت شیفت‌ها",
-                    selected = selectedPage == "shifts"
+                    "🕒  مدیریت شیفت‌ها",
+                    selectedPage == "shifts"
                 ) {
                     selectedPage = "shifts"
                     scope.launch { drawerState.close() }
                 }
 
                 DrawerItem(
-                    title = "⚙️  تنظیمات",
-                    selected = selectedPage == "settings"
+                    "⚙️  تنظیمات",
+                    selectedPage == "settings"
                 ) {
                     selectedPage = "settings"
+                    scope.launch { drawerState.close() }
+                }
+
+                DrawerItem(
+                    "🎨  ظاهر برنامه",
+                    selectedPage == "appearance"
+                ) {
+                    selectedPage = "appearance"
                     scope.launch { drawerState.close() }
                 }
 
@@ -310,7 +456,7 @@ fun TimeMasterHome() {
                 HorizontalDivider()
 
                 Text(
-                    text = "Time Master | نسخه اولیه",
+                    "Time Master | نسخه جدید",
                     modifier = Modifier.padding(20.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp
@@ -348,7 +494,7 @@ fun TimeMasterHome() {
                         }
 
                         Text(
-                            text = pageTitle,
+                            pageTitle,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold
                         )
@@ -366,7 +512,6 @@ fun TimeMasterHome() {
                 when (selectedPage) {
 
                     "dashboard" -> DashboardPage(
-                        tasks = tasks,
                         today = today,
                         todayTasks = todayTasks,
                         upcomingTasks = upcomingTasks,
@@ -375,12 +520,12 @@ fun TimeMasterHome() {
                             editingTask = null
                             showEditor = true
                         },
-                        onEdit = { task ->
-                            editingTask = task
+                        onEdit = {
+                            editingTask = it
                             showEditor = true
                         },
-                        onDelete = { task ->
-                            taskToDelete = task
+                        onDelete = {
+                            taskToDelete = it
                         },
                         onComplete = { task, checked ->
                             val updated = tasks.map {
@@ -400,12 +545,12 @@ fun TimeMasterHome() {
                             editingTask = null
                             showEditor = true
                         },
-                        onEdit = { task ->
-                            editingTask = task
+                        onEdit = {
+                            editingTask = it
                             showEditor = true
                         },
-                        onDelete = { task ->
-                            taskToDelete = task
+                        onDelete = {
+                            taskToDelete = it
                         },
                         onComplete = { task, checked ->
                             val updated = tasks.map {
@@ -427,7 +572,18 @@ fun TimeMasterHome() {
 
                     "shifts" -> ShiftsPage()
 
-                    "settings" -> SettingsPage()
+                    "settings" -> SettingsPage(
+                        onAppearanceClick = {
+                            selectedPage = "appearance"
+                        }
+                    )
+
+                    "appearance" -> AppearancePage(
+                        themeId = themeId,
+                        animations = animations,
+                        onThemeChange = onThemeChange,
+                        onAnimationChange = onAnimationChange
+                    )
                 }
             }
         }
@@ -507,6 +663,10 @@ fun TimeMasterHome() {
     }
 }
 
+// --------------------------------------------------
+// DRAWER ITEM
+// --------------------------------------------------
+
 @Composable
 fun DrawerItem(
     title: String,
@@ -515,10 +675,7 @@ fun DrawerItem(
 ) {
     NavigationDrawerItem(
         label = {
-            Text(
-                title,
-                fontSize = 15.sp
-            )
+            Text(title, fontSize = 15.sp)
         },
         selected = selected,
         onClick = onClick,
@@ -530,9 +687,185 @@ fun DrawerItem(
     )
 }
 
+// --------------------------------------------------
+// APPEARANCE SETTINGS
+// --------------------------------------------------
+
+@Composable
+fun AppearancePage(
+    themeId: Int,
+    animations: Boolean,
+    onThemeChange: (Int) -> Unit,
+    onAnimationChange: (Boolean) -> Unit
+) {
+
+    val themeNames = listOf(
+        "مشکی و طلایی",
+        "آبی مدرن",
+        "آبی روشن",
+        "سبز فیروزه‌ای"
+    )
+
+    val themeDescriptions = listOf(
+        "تم اصلی و پیش‌فرض Time Master",
+        "تم تیره با رنگ آبی",
+        "تم روشن و ساده",
+        "تم تیره با رنگ سبز فیروزه‌ای"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(18.dp)
+    ) {
+
+        Text(
+            "شخصی‌سازی ظاهر",
+            fontSize = 23.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        Text(
+            "تم مورد علاقه خودت را انتخاب کن.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(Modifier.height(20.dp))
+
+        Text(
+            "تم‌های آماده",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        themeNames.forEachIndexed { index, name ->
+
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 12.dp)
+                    .clickable {
+                        onThemeChange(index)
+                    },
+                shape = RoundedCornerShape(16.dp),
+                border = if (themeId == index) {
+                    androidx.compose.foundation.BorderStroke(
+                        2.dp,
+                        MaterialTheme.colorScheme.primary
+                    )
+                } else null,
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface
+                )
+            ) {
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
+
+                        Text(
+                            name,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 17.sp
+                        )
+
+                        Spacer(Modifier.height(5.dp))
+
+                        Text(
+                            themeDescriptions[index],
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                    }
+
+                    RadioButton(
+                        selected = themeId == index,
+                        onClick = {
+                            onThemeChange(index)
+                        }
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        HorizontalDivider()
+
+        Spacer(Modifier.height(16.dp))
+
+        Text(
+            "تنظیمات انیمیشن",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(8.dp))
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+
+                Column(
+                    modifier = Modifier.weight(1f)
+                ) {
+
+                    Text(
+                        "انیمیشن‌های ظریف",
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(Modifier.height(5.dp))
+
+                    Text(
+                        "فعال یا غیرفعال کردن جلوه‌های حرکتی برنامه",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        fontSize = 12.sp
+                    )
+                }
+
+                Switch(
+                    checked = animations,
+                    onCheckedChange = onAnimationChange
+                )
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        InfoCard(
+            "ذخیره تنظیمات",
+            "انتخاب تم و وضعیت انیمیشن به‌صورت خودکار روی گوشی ذخیره می‌شود."
+        )
+    }
+}
+
+// --------------------------------------------------
+// DASHBOARD
+// --------------------------------------------------
+
 @Composable
 fun DashboardPage(
-    tasks: List<Task>,
     today: String,
     todayTasks: List<Task>,
     upcomingTasks: List<Task>,
@@ -584,6 +917,7 @@ fun DashboardPage(
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+
             SummaryCard(
                 "برنامه امروز",
                 todayTasks.size.toString(),
@@ -603,9 +937,11 @@ fun DashboardPage(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp)
         ) {
+
             Column(
                 modifier = Modifier.padding(18.dp)
             ) {
+
                 Text(
                     "پیشرفت امروز",
                     fontWeight = FontWeight.Bold
@@ -642,18 +978,22 @@ fun DashboardPage(
         Spacer(Modifier.height(10.dp))
 
         if (upcomingTasks.isEmpty()) {
+
             InfoCard(
                 "📭 برنامه‌ای وجود ندارد",
                 "اولین برنامه خودت را اضافه کن."
             )
+
         } else {
+
             upcomingTasks.take(5).forEach { task ->
+
                 TaskCard(
                     task = task,
                     onEdit = { onEdit(task) },
                     onDelete = { onDelete(task) },
-                    onComplete = { checked ->
-                        onComplete(task, checked)
+                    onComplete = {
+                        onComplete(task, it)
                     }
                 )
             }
@@ -678,6 +1018,10 @@ fun DashboardPage(
         Spacer(Modifier.height(25.dp))
     }
 }
+
+// --------------------------------------------------
+// TASKS PAGE
+// --------------------------------------------------
 
 @Composable
 fun TasksPage(
@@ -719,7 +1063,9 @@ fun TasksPage(
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+
             listOf("همه", "انجام نشده", "انجام شده").forEach {
+
                 FilterChip(
                     selected = filter == it,
                     onClick = { filter = it },
@@ -735,6 +1081,7 @@ fun TasksPage(
         Spacer(Modifier.height(12.dp))
 
         if (filtered.isEmpty()) {
+
             InfoCard(
                 "برنامه‌ای پیدا نشد",
                 "برای شروع یک برنامه جدید اضافه کن."
@@ -742,12 +1089,13 @@ fun TasksPage(
         }
 
         filtered.forEach { task ->
+
             TaskCard(
                 task = task,
                 onEdit = { onEdit(task) },
                 onDelete = { onDelete(task) },
-                onComplete = { checked ->
-                    onComplete(task, checked)
+                onComplete = {
+                    onComplete(task, it)
                 }
             )
         }
@@ -764,6 +1112,10 @@ fun TasksPage(
         Spacer(Modifier.height(25.dp))
     }
 }
+
+// --------------------------------------------------
+// PROGRESS PAGE
+// --------------------------------------------------
 
 @Composable
 fun ProgressPage(
@@ -807,9 +1159,11 @@ fun ProgressPage(
         Card(
             modifier = Modifier.fillMaxWidth()
         ) {
+
             Column(
                 modifier = Modifier.padding(18.dp)
             ) {
+
                 Text(
                     "درصد پیشرفت امروز",
                     fontWeight = FontWeight.Bold
@@ -824,7 +1178,9 @@ fun ProgressPage(
 
                 Spacer(Modifier.height(8.dp))
 
-                Text("${todayTasks.count { it.completed }} از ${todayTasks.size} برنامه انجام شده")
+                Text(
+                    "${todayTasks.count { it.completed }} از ${todayTasks.size} برنامه انجام شده"
+                )
             }
         }
 
@@ -868,6 +1224,10 @@ fun ProgressPage(
         )
     }
 }
+
+// --------------------------------------------------
+// SHIFTS PAGE
+// --------------------------------------------------
 
 @Composable
 fun ShiftsPage() {
@@ -923,8 +1283,14 @@ fun ShiftsPage() {
     }
 }
 
+// --------------------------------------------------
+// SETTINGS PAGE
+// --------------------------------------------------
+
 @Composable
-fun SettingsPage() {
+fun SettingsPage(
+    onAppearanceClick: () -> Unit
+) {
 
     Column(
         modifier = Modifier
@@ -941,10 +1307,44 @@ fun SettingsPage() {
 
         Spacer(Modifier.height(18.dp))
 
-        InfoCard(
-            "🎨 ظاهر برنامه",
-            "نسخه فعلی از تم تیره طلایی استفاده می‌کند."
-        )
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable {
+                    onAppearanceClick()
+                },
+            shape = RoundedCornerShape(18.dp)
+        ) {
+
+            Row(
+                modifier = Modifier.padding(18.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+
+                Column(
+                    modifier = Modifier.weight(1f)
+                ) {
+
+                    Text(
+                        "🎨 ظاهر برنامه",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 17.sp
+                    )
+
+                    Spacer(Modifier.height(6.dp))
+
+                    Text(
+                        "انتخاب تم و تنظیم انیمیشن‌ها"
+                    )
+                }
+
+                Text(
+                    "‹",
+                    fontSize = 28.sp,
+                    color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
 
         Spacer(Modifier.height(12.dp))
 
@@ -959,16 +1359,12 @@ fun SettingsPage() {
             "📱 نسخه برنامه",
             "Time Master"
         )
-
-        Spacer(Modifier.height(12.dp))
-
-        Text(
-            "امکانات انتخاب تم، پشتیبان‌گیری و قفل برنامه در مراحل بعدی تکمیل می‌شوند.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp
-        )
     }
 }
+
+// --------------------------------------------------
+// TASK CARD
+// --------------------------------------------------
 
 @Composable
 fun TaskCard(
@@ -1026,6 +1422,7 @@ fun TaskCard(
             Row(
                 verticalAlignment = Alignment.CenterVertically
             ) {
+
                 Checkbox(
                     checked = task.completed,
                     onCheckedChange = onComplete
@@ -1056,18 +1453,25 @@ fun TaskCard(
     }
 }
 
+// --------------------------------------------------
+// INFORMATION CARD
+// --------------------------------------------------
+
 @Composable
 fun InfoCard(
     title: String,
     description: String
 ) {
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp)
     ) {
+
         Column(
             modifier = Modifier.padding(18.dp)
         ) {
+
             Text(
                 title,
                 fontSize = 17.sp,
@@ -1084,19 +1488,26 @@ fun InfoCard(
     }
 }
 
+// --------------------------------------------------
+// SUMMARY CARD
+// --------------------------------------------------
+
 @Composable
 fun SummaryCard(
     title: String,
     value: String,
     modifier: Modifier = Modifier
 ) {
+
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp)
     ) {
+
         Column(
             modifier = Modifier.padding(16.dp)
         ) {
+
             Text(
                 value,
                 fontSize = 26.sp,
@@ -1110,6 +1521,10 @@ fun SummaryCard(
         }
     }
 }
+
+// --------------------------------------------------
+// TASK EDITOR
+// --------------------------------------------------
 
 @Composable
 fun TaskEditorDialog(
@@ -1295,7 +1710,9 @@ fun TaskEditorDialog(
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
+
                     listOf("کم", "متوسط", "زیاد").forEach { level ->
+
                         FilterChip(
                             selected = priority == level,
                             onClick = {
@@ -1337,12 +1754,14 @@ fun TaskEditorDialog(
         confirmButton = {
             TextButton(
                 onClick = {
+
                     val duration = taskDurationMinutes(
                         startTime,
                         endTime
                     )
 
                     if (title.isNotBlank() && duration > 0) {
+
                         onSave(
                             Task(
                                 title = title.trim(),
@@ -1356,11 +1775,13 @@ fun TaskEditorDialog(
                                 completed = initialTask?.completed ?: false
                             )
                         )
+
                     } else {
                         showError = true
                     }
                 }
             ) {
+
                 Text(
                     if (initialTask == null) {
                         "ذخیره برنامه"

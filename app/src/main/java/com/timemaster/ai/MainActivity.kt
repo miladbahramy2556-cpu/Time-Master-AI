@@ -123,7 +123,7 @@ private fun saveAppearance(
 }
 
 // --------------------------------------------------
-// SHARED BUTTON SYSTEM
+// BUTTON SYSTEM
 // --------------------------------------------------
 
 private enum class MasterButtonStyle {
@@ -341,7 +341,7 @@ private fun jalaliDate(calendar: Calendar): String {
 }
 
 // --------------------------------------------------
-// LIVE DIGITAL CLOCK
+// DIGITAL CLOCK
 // --------------------------------------------------
 
 @Composable
@@ -519,6 +519,76 @@ fun saveTasks(context: Context, tasks: List<Task>) {
 }
 
 // --------------------------------------------------
+// WORK SHIFT STORAGE
+// --------------------------------------------------
+
+fun loadShifts(context: Context): Map<String, String> {
+    val prefs = context.getSharedPreferences(
+        "TimeMasterData",
+        Context.MODE_PRIVATE
+    )
+
+    val json = prefs.getString("shifts", "{}") ?: "{}"
+    val result = mutableMapOf<String, String>()
+
+    try {
+        val obj = JSONObject(json)
+        val keys = obj.keys()
+
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val value = obj.optString(key)
+
+            if (value in listOf("D", "E", "N", "OFF")) {
+                result[key] = value
+            }
+        }
+    } catch (_: Exception) {
+        return emptyMap()
+    }
+
+    return result
+}
+
+fun saveShifts(
+    context: Context,
+    shifts: Map<String, String>
+) {
+    val json = JSONObject()
+
+    shifts.forEach { (date, code) ->
+        json.put(date, code)
+    }
+
+    context.getSharedPreferences(
+        "TimeMasterData",
+        Context.MODE_PRIVATE
+    ).edit()
+        .putString("shifts", json.toString())
+        .apply()
+}
+
+private fun shiftName(code: String): String {
+    return when (code) {
+        "D" -> "شیفت صبح"
+        "E" -> "شیفت عصر"
+        "N" -> "شیفت شب"
+        "OFF" -> "استراحت"
+        else -> "بدون شیفت"
+    }
+}
+
+private fun shiftHours(code: String): String {
+    return when (code) {
+        "D" -> "07:00 تا 14:00"
+        "E" -> "14:00 تا 21:00"
+        "N" -> "21:00 تا 07:30 روز بعد"
+        "OFF" -> "روز استراحت"
+        else -> ""
+    }
+}
+
+// --------------------------------------------------
 // MAIN ACTIVITY
 // --------------------------------------------------
 
@@ -599,6 +669,11 @@ fun TimeMasterHome(
 
     var tasks by remember {
         mutableStateOf(loadTasks(context))
+    }
+
+    // SHIFT STATE
+    var shifts by remember {
+        mutableStateOf(loadShifts(context))
     }
 
     var selectedPage by remember {
@@ -817,7 +892,13 @@ fun TimeMasterHome(
                         progress = progress
                     )
 
-                    "shifts" -> ShiftsPage()
+                    "shifts" -> ShiftsPage(
+                        shifts = shifts,
+                        onShiftsChange = { updated ->
+                            shifts = updated
+                            saveShifts(context, updated)
+                        }
+                    )
 
                     "settings" -> SettingsPage(
                         onAppearanceClick = {
@@ -1085,7 +1166,7 @@ fun AppearancePage(
 }
 
 // --------------------------------------------------
-// DASHBOARD WITH DIGITAL CLOCK
+// DASHBOARD
 // --------------------------------------------------
 
 @Composable
@@ -1423,48 +1504,474 @@ fun ProgressPage(
 }
 
 // --------------------------------------------------
-// SHIFTS PAGE
+// MONTHLY SHIFT MANAGER
 // --------------------------------------------------
 
 @Composable
-fun ShiftsPage() {
+fun ShiftsPage(
+    shifts: Map<String, String>,
+    onShiftsChange: (Map<String, String>) -> Unit
+) {
+    val colors = MaterialTheme.colorScheme
+    val today = currentDate()
+
+    var calendarMonth by remember {
+        mutableStateOf(Calendar.getInstance())
+    }
+
+    var selectedDate by remember {
+        mutableStateOf(today)
+    }
+
+    var showDialog by remember {
+        mutableStateOf(false)
+    }
+
+    var dialogCode by remember {
+        mutableStateOf("OFF")
+    }
+
+    val year = calendarMonth.get(Calendar.YEAR)
+    val month = calendarMonth.get(Calendar.MONTH)
+
+    val daysInMonth = remember(year, month) {
+        Calendar.getInstance().apply {
+            set(year, month, 1)
+        }.getActualMaximum(Calendar.DAY_OF_MONTH)
+    }
+
+    val firstDayOffset = remember(year, month) {
+        Calendar.getInstance().apply {
+            set(year, month, 1)
+        }.get(Calendar.DAY_OF_WEEK) - 1
+    }
+
+    val calendarDays = buildList<Int?> {
+        repeat(firstDayOffset) {
+            add(null)
+        }
+        for (day in 1..daysInMonth) {
+            add(day)
+        }
+    }
+
+    val weekDays = listOf(
+        "یکشنبه",
+        "دوشنبه",
+        "سه‌شنبه",
+        "چهارشنبه",
+        "پنجشنبه",
+        "جمعه",
+        "شنبه"
+    )
+
+    val monthName = String.format(
+        Locale.US,
+        "%04d/%02d",
+        year,
+        month + 1
+    )
+
+    val monthShifts = shifts.filterKeys {
+        it.startsWith("$monthName/")
+    }
+
+    val dCount = monthShifts.values.count { it == "D" }
+    val eCount = monthShifts.values.count { it == "E" }
+    val nCount = monthShifts.values.count { it == "N" }
+    val offCount = monthShifts.values.count { it == "OFF" }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(18.dp)
+            .padding(14.dp)
     ) {
+
         Text(
             "مدیریت شیفت‌های کاری",
             fontSize = 23.sp,
             fontWeight = FontWeight.Bold
         )
 
-        Spacer(Modifier.height(18.dp))
+        Spacer(Modifier.height(8.dp))
 
-        InfoCard("☀️ شیفت D", "صبح: 07:00 تا 14:00")
-
-        Spacer(Modifier.height(12.dp))
-
-        InfoCard("🌇 شیفت E", "عصر: 14:00 تا 21:00")
-
-        Spacer(Modifier.height(12.dp))
-
-        InfoCard("🌙 شیفت N", "شب: 21:00 تا 07:00 روز بعد")
-
-        Spacer(Modifier.height(20.dp))
-
-        InfoCard(
-            "وضعیت فعلی",
-            "هنوز برنامه ماهانه شیفت‌ها ثبت نشده است."
+        Text(
+            "برای ثبت شیفت، روز موردنظر را انتخاب کن.",
+            color = colors.onSurfaceVariant,
+            fontSize = 13.sp
         )
 
         Spacer(Modifier.height(18.dp))
 
+        // MONTH NAVIGATION
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                MasterButton(
+                    text = "ماه قبل",
+                    style = MasterButtonStyle.SECONDARY,
+                    onClick = {
+                        calendarMonth = (
+                            calendarMonth.clone() as Calendar
+                        ).apply {
+                            add(Calendar.MONTH, -1)
+                        }
+                    }
+                )
+
+                Text(
+                    toPersianDigits(monthName),
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.primary
+                )
+
+                MasterButton(
+                    text = "ماه بعد",
+                    style = MasterButtonStyle.SECONDARY,
+                    onClick = {
+                        calendarMonth = (
+                            calendarMonth.clone() as Calendar
+                        ).apply {
+                            add(Calendar.MONTH, 1)
+                        }
+                    }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
         Text(
-            "ثبت و ذخیره تقویم ماهانه شیفت‌ها در مرحله بعدی توسعه انجام می‌شود.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            fontSize = 13.sp
+            "ساعت شیفت‌ها",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        InfoCard("☀️ شیفت D", "صبح: 07:00 تا 14:00")
+
+        Spacer(Modifier.height(8.dp))
+
+        InfoCard("🌇 شیفت E", "عصر: 14:00 تا 21:00")
+
+        Spacer(Modifier.height(8.dp))
+
+        InfoCard("🌙 شیفت N", "شب: 21:00 تا 07:30 روز بعد")
+
+        Spacer(Modifier.height(8.dp))
+
+        InfoCard("🏖️ استراحت", "بدون شیفت کاری")
+
+        Spacer(Modifier.height(20.dp))
+
+        Text(
+            "تقویم ماهانه",
+            fontSize = 19.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            weekDays.forEach { day ->
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        day.take(2),
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = colors.primary
+                    )
+                }
+            }
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        calendarDays.chunked(7).forEach { week ->
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+
+                week.forEach { day ->
+
+                    if (day == null) {
+                        Spacer(
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(0.85f)
+                        )
+                    } else {
+
+                        val dateKey = String.format(
+                            Locale.US,
+                            "%04d/%02d/%02d",
+                            year,
+                            month + 1,
+                            day
+                        )
+
+                        val code = shifts[dateKey]
+                        val isToday = dateKey == today
+
+                        val backgroundColor = when (code) {
+                            "D" -> Color(0xFFB88B24)
+                            "E" -> Color(0xFF3678C8)
+                            "N" -> Color(0xFF7852B5)
+                            "OFF" -> Color(0xFF398B69)
+                            else -> colors.surfaceVariant
+                        }
+
+                        Card(
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(0.85f)
+                                .clickable {
+                                    selectedDate = dateKey
+                                    dialogCode = code ?: "OFF"
+                                    showDialog = true
+                                },
+                            shape = RoundedCornerShape(10.dp),
+                            border = if (isToday) {
+                                BorderStroke(
+                                    2.dp,
+                                    colors.primary
+                                )
+                            } else null,
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (code != null) {
+                                    backgroundColor
+                                } else {
+                                    colors.surfaceVariant
+                                }
+                            )
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(3.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Center
+                            ) {
+                                Text(
+                                    toPersianDigits(day.toString()),
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (code != null) {
+                                        Color.White
+                                    } else {
+                                        colors.onSurface
+                                    }
+                                )
+
+                                if (code != null) {
+                                    Text(
+                                        code,
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                } else {
+                                    Text(
+                                        "＋",
+                                        fontSize = 12.sp,
+                                        color = colors.onSurfaceVariant
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                repeat(7 - week.size) {
+                    Spacer(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(0.85f)
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(5.dp))
+        }
+
+        Spacer(Modifier.height(20.dp))
+
+        Text(
+            "گزارش شیفت‌های این ماه",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SummaryCard(
+                "صبح D",
+                dCount.toString(),
+                Modifier.weight(1f)
+            )
+
+            SummaryCard(
+                "عصر E",
+                eCount.toString(),
+                Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SummaryCard(
+                "شب N",
+                nCount.toString(),
+                Modifier.weight(1f)
+            )
+
+            SummaryCard(
+                "استراحت",
+                offCount.toString(),
+                Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        val todayCode = shifts[today]
+
+        InfoCard(
+            "وضعیت امروز",
+            if (todayCode == null) {
+                "برای امروز هنوز شیفتی ثبت نشده است."
+            } else {
+                "${shiftName(todayCode)} | ${shiftHours(todayCode)}"
+            }
+        )
+
+        Spacer(Modifier.height(25.dp))
+    }
+
+    // SHIFT EDITOR DIALOG
+
+    if (showDialog) {
+
+        val shiftOptions = listOf(
+            "D" to "☀️ شیفت صبح",
+            "E" to "🌇 شیفت عصر",
+            "N" to "🌙 شیفت شب",
+            "OFF" to "🏖️ روز استراحت"
+        )
+
+        AlertDialog(
+            onDismissRequest = {
+                showDialog = false
+            },
+
+            title = {
+                Text(
+                    "ثبت شیفت روز ${toPersianDigits(selectedDate)}",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+
+            text = {
+                Column {
+
+                    shiftOptions.forEach { option ->
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    dialogCode = option.first
+                                }
+                                .padding(vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = dialogCode == option.first,
+                                onClick = {
+                                    dialogCode = option.first
+                                }
+                            )
+
+                            Spacer(Modifier.width(8.dp))
+
+                            Column {
+                                Text(
+                                    option.second,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                Text(
+                                    shiftHours(option.first),
+                                    fontSize = 12.sp,
+                                    color = colors.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+
+            confirmButton = {
+                MasterButton(
+                    text = "ذخیره شیفت",
+                    onClick = {
+                        val updated = shifts.toMutableMap()
+                        updated[selectedDate] = dialogCode
+                        onShiftsChange(updated)
+                        showDialog = false
+                    }
+                )
+            },
+
+            dismissButton = {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    MasterButton(
+                        text = "حذف",
+                        style = MasterButtonStyle.DANGER,
+                        onClick = {
+                            val updated = shifts.toMutableMap()
+                            updated.remove(selectedDate)
+                            onShiftsChange(updated)
+                            showDialog = false
+                        }
+                    )
+
+                    MasterButton(
+                        text = "انصراف",
+                        style = MasterButtonStyle.SECONDARY,
+                        onClick = {
+                            showDialog = false
+                        }
+                    )
+                }
+            }
         )
     }
 }
@@ -1529,7 +2036,7 @@ fun SettingsPage(
 
         InfoCard(
             "💾 ذخیره اطلاعات",
-            "اطلاعات برنامه‌ها به‌صورت محلی روی گوشی ذخیره می‌شوند."
+            "اطلاعات برنامه‌ها و شیفت‌ها به‌صورت محلی روی گوشی ذخیره می‌شوند."
         )
 
         Spacer(Modifier.height(12.dp))

@@ -36,7 +36,9 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
+import java.util.Locale
 import java.util.UUID
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 // --------------------------------------------------
@@ -159,24 +161,15 @@ private fun MasterButton(
 
     val gradient = when (style) {
         MasterButtonStyle.PRIMARY -> Brush.horizontalGradient(
-            listOf(
-                colors.primary,
-                colors.secondary
-            )
+            listOf(colors.primary, colors.secondary)
         )
 
         MasterButtonStyle.SECONDARY -> Brush.horizontalGradient(
-            listOf(
-                colors.surfaceVariant,
-                colors.surface
-            )
+            listOf(colors.surfaceVariant, colors.surface)
         )
 
         MasterButtonStyle.DANGER -> Brush.horizontalGradient(
-            listOf(
-                colors.error,
-                colors.error.copy(alpha = 0.75f)
-            )
+            listOf(colors.error, colors.error.copy(alpha = 0.75f))
         )
     }
 
@@ -198,20 +191,14 @@ private fun MasterButton(
                 shape = shape
             )
             .clip(shape)
-            .background(
-                brush = gradient,
-                shape = shape
-            )
+            .background(brush = gradient, shape = shape)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = onClick
             )
-            .padding(
-                horizontal = 18.dp,
-                vertical = 12.dp
-            ),
+            .padding(horizontal = 18.dp, vertical = 12.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -280,12 +267,188 @@ fun currentDate(): String {
     val c = Calendar.getInstance()
 
     return String.format(
-        java.util.Locale.US,
+        Locale.US,
         "%04d/%02d/%02d",
         c.get(Calendar.YEAR),
         c.get(Calendar.MONTH) + 1,
         c.get(Calendar.DAY_OF_MONTH)
     )
+}
+
+// --------------------------------------------------
+// PERSIAN DATE AND DIGITS
+// --------------------------------------------------
+
+private fun toPersianDigits(value: String): String {
+    val digits = "۰۱۲۳۴۵۶۷۸۹"
+
+    return value.map {
+        if (it in '0'..'9') {
+            digits[it - '0']
+        } else {
+            it
+        }
+    }.joinToString("")
+}
+
+private fun jalaliDate(calendar: Calendar): String {
+    val gy = calendar.get(Calendar.YEAR)
+    val gm = calendar.get(Calendar.MONTH) + 1
+    val gd = calendar.get(Calendar.DAY_OF_MONTH)
+
+    val gDays = intArrayOf(
+        0, 31, 59, 90, 120, 151,
+        181, 212, 243, 273, 304, 334
+    )
+
+    var gy2 = gy
+    if (gm > 2) gy2++
+
+    var days = 355666 +
+        365 * gy +
+        (gy2 + 3) / 4 -
+        (gy2 + 99) / 100 +
+        (gy2 + 399) / 400 +
+        gd + gDays[gm - 1]
+
+    var jy = -1595 + 33 * (days / 12053)
+    days %= 12053
+
+    jy += 4 * (days / 1461)
+    days %= 1461
+
+    if (days > 365) {
+        jy += (days - 1) / 365
+        days = (days - 1) % 365
+    }
+
+    val jm: Int
+    val jd: Int
+
+    if (days < 186) {
+        jm = 1 + days / 31
+        jd = 1 + days % 31
+    } else {
+        jm = 7 + (days - 186) / 30
+        jd = 1 + (days - 186) % 30
+    }
+
+    return String.format(
+        Locale.US,
+        "%04d/%02d/%02d",
+        jy, jm, jd
+    )
+}
+
+// --------------------------------------------------
+// LIVE DIGITAL CLOCK
+// --------------------------------------------------
+
+@Composable
+fun DigitalClockCard() {
+    var now by remember {
+        mutableStateOf(Calendar.getInstance())
+    }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = Calendar.getInstance()
+            delay(1000L)
+        }
+    }
+
+    val time = String.format(
+        Locale.US,
+        "%02d:%02d:%02d",
+        now.get(Calendar.HOUR_OF_DAY),
+        now.get(Calendar.MINUTE),
+        now.get(Calendar.SECOND)
+    )
+
+    val weekdays = listOf(
+        "",
+        "یکشنبه",
+        "دوشنبه",
+        "سه‌شنبه",
+        "چهارشنبه",
+        "پنجشنبه",
+        "جمعه",
+        "شنبه"
+    )
+
+    val weekday = weekdays[now.get(Calendar.DAY_OF_WEEK)]
+    val date = jalaliDate(now)
+    val colors = MaterialTheme.colorScheme
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = colors.surface
+        ),
+        border = BorderStroke(
+            1.dp,
+            colors.primary.copy(alpha = 0.35f)
+        ),
+        elevation = CardDefaults.cardElevation(
+            defaultElevation = 5.dp
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            colors.primary.copy(alpha = 0.16f),
+                            colors.surface,
+                            colors.secondary.copy(alpha = 0.10f)
+                        )
+                    )
+                )
+                .padding(vertical = 24.dp, horizontal = 16.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    "TIME MASTER",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 3.sp,
+                    color = colors.primary
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Text(
+                    toPersianDigits(time),
+                    fontSize = 43.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = colors.primary,
+                    maxLines = 1
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Text(
+                    weekday,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.onSurface
+                )
+
+                Spacer(Modifier.height(5.dp))
+
+                Text(
+                    toPersianDigits(date),
+                    fontSize = 15.sp,
+                    color = colors.onSurfaceVariant
+                )
+            }
+        }
+    }
 }
 
 // --------------------------------------------------
@@ -922,7 +1085,7 @@ fun AppearancePage(
 }
 
 // --------------------------------------------------
-// DASHBOARD
+// DASHBOARD WITH DIGITAL CLOCK
 // --------------------------------------------------
 
 @Composable
@@ -958,6 +1121,10 @@ fun DashboardPage(
         )
 
         Spacer(Modifier.height(18.dp))
+
+        DigitalClockCard()
+
+        Spacer(Modifier.height(16.dp))
 
         InfoCard("📅 امروز", today)
 
@@ -1609,7 +1776,7 @@ fun TaskEditorDialog(
                             context,
                             { _, year, month, day ->
                                 date = String.format(
-                                    java.util.Locale.US,
+                                    Locale.US,
                                     "%04d/%02d/%02d",
                                     year,
                                     month + 1,
@@ -1638,7 +1805,7 @@ fun TaskEditorDialog(
                             context,
                             { _, h, m ->
                                 startTime = String.format(
-                                    java.util.Locale.US,
+                                    Locale.US,
                                     "%02d:%02d",
                                     h,
                                     m
@@ -1666,7 +1833,7 @@ fun TaskEditorDialog(
                             context,
                             { _, h, m ->
                                 endTime = String.format(
-                                    java.util.Locale.US,
+                                    Locale.US,
                                     "%02d:%02d",
                                     h,
                                     m

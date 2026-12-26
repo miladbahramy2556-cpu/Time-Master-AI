@@ -6,7 +6,13 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -15,14 +21,18 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.Color
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -38,9 +48,10 @@ private const val THEME_BLUE = 1
 private const val THEME_LIGHT = 2
 private const val THEME_TEAL = 3
 
+private val LocalMotionEnabled = compositionLocalOf { true }
+
 private fun getThemeScheme(id: Int): ColorScheme {
     return when (id) {
-
         THEME_BLUE -> darkColorScheme(
             primary = Color(0xFF55B9FF),
             onPrimary = Color(0xFF071B2D),
@@ -60,7 +71,7 @@ private fun getThemeScheme(id: Int): ColorScheme {
             secondary = Color(0xFF3986E8),
             background = Color(0xFFF1F6FF),
             onBackground = Color(0xFF172B4D),
-            surface = Color(0xFFFFFFFF),
+            surface = Color.White,
             onSurface = Color(0xFF172B4D),
             surfaceVariant = Color(0xFFE1EAF8),
             onSurfaceVariant = Color(0xFF52647D),
@@ -110,6 +121,111 @@ private fun saveAppearance(
 }
 
 // --------------------------------------------------
+// SHARED BUTTON SYSTEM
+// --------------------------------------------------
+
+private enum class MasterButtonStyle {
+    PRIMARY,
+    SECONDARY,
+    DANGER
+}
+
+@Composable
+private fun MasterButton(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    style: MasterButtonStyle = MasterButtonStyle.PRIMARY,
+    enabled: Boolean = true
+) {
+    val colors = MaterialTheme.colorScheme
+    val motionEnabled = LocalMotionEnabled.current
+
+    val interactionSource = remember {
+        MutableInteractionSource()
+    }
+
+    val pressed by interactionSource.collectIsPressedAsState()
+
+    val scale by animateFloatAsState(
+        targetValue = if (motionEnabled && pressed) 0.96f else 1f,
+        animationSpec = tween(
+            durationMillis = if (motionEnabled) 120 else 0
+        ),
+        label = "buttonScale"
+    )
+
+    val shape = RoundedCornerShape(16.dp)
+
+    val gradient = when (style) {
+        MasterButtonStyle.PRIMARY -> Brush.horizontalGradient(
+            listOf(
+                colors.primary,
+                colors.secondary
+            )
+        )
+
+        MasterButtonStyle.SECONDARY -> Brush.horizontalGradient(
+            listOf(
+                colors.surfaceVariant,
+                colors.surface
+            )
+        )
+
+        MasterButtonStyle.DANGER -> Brush.horizontalGradient(
+            listOf(
+                colors.error,
+                colors.error.copy(alpha = 0.75f)
+            )
+        )
+    }
+
+    val textColor = when (style) {
+        MasterButtonStyle.PRIMARY -> colors.onPrimary
+        MasterButtonStyle.SECONDARY -> colors.onSurface
+        MasterButtonStyle.DANGER -> Color.White
+    }
+
+    Box(
+        modifier = modifier
+            .heightIn(min = 48.dp)
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
+            .shadow(
+                elevation = if (enabled && !pressed) 5.dp else 1.dp,
+                shape = shape
+            )
+            .clip(shape)
+            .background(
+                brush = gradient,
+                shape = shape
+            )
+            .clickable(
+                enabled = enabled,
+                interactionSource = interactionSource,
+                indication = null,
+                onClick = onClick
+            )
+            .padding(
+                horizontal = 18.dp,
+                vertical = 12.dp
+            ),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = text,
+            color = textColor.copy(
+                alpha = if (enabled) 1f else 0.5f
+            ),
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Bold
+        )
+    }
+}
+
+// --------------------------------------------------
 // DATA MODEL
 // --------------------------------------------------
 
@@ -125,7 +241,7 @@ data class Task(
 )
 
 // --------------------------------------------------
-// DATE AND TIME FUNCTIONS
+// DATE AND TIME
 // --------------------------------------------------
 
 fun taskDurationMinutes(
@@ -260,7 +376,6 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 fun TimeMasterApp() {
-
     val context = LocalContext.current
 
     val appearancePrefs = remember {
@@ -273,6 +388,7 @@ fun TimeMasterApp() {
     var themeId by remember {
         mutableIntStateOf(
             appearancePrefs.getInt("theme_id", THEME_GOLD)
+                .coerceIn(0, 3)
         )
     }
 
@@ -285,18 +401,22 @@ fun TimeMasterApp() {
     MaterialTheme(
         colorScheme = getThemeScheme(themeId)
     ) {
-        TimeMasterHome(
-            themeId = themeId,
-            animations = animations,
-            onThemeChange = {
-                themeId = it
-                saveAppearance(context, themeId, animations)
-            },
-            onAnimationChange = {
-                animations = it
-                saveAppearance(context, themeId, animations)
-            }
-        )
+        CompositionLocalProvider(
+            LocalMotionEnabled provides animations
+        ) {
+            TimeMasterHome(
+                themeId = themeId,
+                animations = animations,
+                onThemeChange = {
+                    themeId = it
+                    saveAppearance(context, themeId, animations)
+                },
+                onAnimationChange = {
+                    animations = it
+                    saveAppearance(context, themeId, animations)
+                }
+            )
+        }
     }
 }
 
@@ -311,7 +431,6 @@ fun TimeMasterHome(
     onThemeChange: (Int) -> Unit,
     onAnimationChange: (Boolean) -> Unit
 ) {
-
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -375,12 +494,10 @@ fun TimeMasterHome(
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
-
             ModalDrawerSheet(
                 drawerContainerColor = MaterialTheme.colorScheme.surface,
                 modifier = Modifier.width(300.dp)
             ) {
-
                 Spacer(Modifier.height(24.dp))
 
                 Text(
@@ -403,56 +520,37 @@ fun TimeMasterHome(
 
                 HorizontalDivider()
 
-                DrawerItem(
-                    "🏠  داشبورد امروز",
-                    selectedPage == "dashboard"
-                ) {
+                DrawerItem("🏠  داشبورد امروز", selectedPage == "dashboard") {
                     selectedPage = "dashboard"
                     scope.launch { drawerState.close() }
                 }
 
-                DrawerItem(
-                    "📋  برنامه‌های من",
-                    selectedPage == "tasks"
-                ) {
+                DrawerItem("📋  برنامه‌های من", selectedPage == "tasks") {
                     selectedPage = "tasks"
                     scope.launch { drawerState.close() }
                 }
 
-                DrawerItem(
-                    "📊  آمار و پیشرفت",
-                    selectedPage == "progress"
-                ) {
+                DrawerItem("📊  آمار و پیشرفت", selectedPage == "progress") {
                     selectedPage = "progress"
                     scope.launch { drawerState.close() }
                 }
 
-                DrawerItem(
-                    "🕒  مدیریت شیفت‌ها",
-                    selectedPage == "shifts"
-                ) {
+                DrawerItem("🕒  مدیریت شیفت‌ها", selectedPage == "shifts") {
                     selectedPage = "shifts"
                     scope.launch { drawerState.close() }
                 }
 
-                DrawerItem(
-                    "⚙️  تنظیمات",
-                    selectedPage == "settings"
-                ) {
+                DrawerItem("⚙️  تنظیمات", selectedPage == "settings") {
                     selectedPage = "settings"
                     scope.launch { drawerState.close() }
                 }
 
-                DrawerItem(
-                    "🎨  ظاهر برنامه",
-                    selectedPage == "appearance"
-                ) {
+                DrawerItem("🎨  ظاهر برنامه", selectedPage == "appearance") {
                     selectedPage = "appearance"
                     scope.launch { drawerState.close() }
                 }
 
                 Spacer(Modifier.weight(1f))
-
                 HorizontalDivider()
 
                 Text(
@@ -464,7 +562,6 @@ fun TimeMasterHome(
             }
         }
     ) {
-
         Scaffold(
             topBar = {
                 Surface(
@@ -478,20 +575,16 @@ fun TimeMasterHome(
                             .padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-
-                        TextButton(
+                        MasterButton(
+                            text = "☰",
                             onClick = {
-                                scope.launch {
-                                    drawerState.open()
-                                }
-                            }
-                        ) {
-                            Text(
-                                "☰",
-                                fontSize = 27.sp,
-                                color = MaterialTheme.colorScheme.primary
-                            )
-                        }
+                                scope.launch { drawerState.open() }
+                            },
+                            modifier = Modifier.width(54.dp),
+                            style = MasterButtonStyle.SECONDARY
+                        )
+
+                        Spacer(Modifier.width(12.dp))
 
                         Text(
                             pageTitle,
@@ -502,15 +595,12 @@ fun TimeMasterHome(
                 }
             }
         ) { padding ->
-
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(padding)
             ) {
-
                 when (selectedPage) {
-
                     "dashboard" -> DashboardPage(
                         today = today,
                         todayTasks = todayTasks,
@@ -524,16 +614,13 @@ fun TimeMasterHome(
                             editingTask = it
                             showEditor = true
                         },
-                        onDelete = {
-                            taskToDelete = it
-                        },
+                        onDelete = { taskToDelete = it },
                         onComplete = { task, checked ->
                             val updated = tasks.map {
                                 if (it.id == task.id) {
                                     it.copy(completed = checked)
                                 } else it
                             }
-
                             tasks = updated
                             saveTasks(context, updated)
                         }
@@ -549,16 +636,13 @@ fun TimeMasterHome(
                             editingTask = it
                             showEditor = true
                         },
-                        onDelete = {
-                            taskToDelete = it
-                        },
+                        onDelete = { taskToDelete = it },
                         onComplete = { task, checked ->
                             val updated = tasks.map {
                                 if (it.id == task.id) {
                                     it.copy(completed = checked)
                                 } else it
                             }
-
                             tasks = updated
                             saveTasks(context, updated)
                         }
@@ -597,7 +681,6 @@ fun TimeMasterHome(
                 editingTask = null
             },
             onSave = { updatedTask ->
-
                 val updated = if (editingTask == null) {
                     tasks + updatedTask
                 } else {
@@ -612,7 +695,6 @@ fun TimeMasterHome(
 
                 tasks = updated
                 saveTasks(context, updated)
-
                 showEditor = false
                 editingTask = null
             }
@@ -626,45 +708,37 @@ fun TimeMasterHome(
             onDismissRequest = {
                 taskToDelete = null
             },
-            title = {
-                Text("حذف برنامه")
-            },
+            title = { Text("حذف برنامه") },
             text = {
                 Text("آیا برنامه «${deleting.title}» حذف شود؟")
             },
             confirmButton = {
-                TextButton(
+                MasterButton(
+                    text = "حذف",
+                    style = MasterButtonStyle.DANGER,
                     onClick = {
                         val updated = tasks.filterNot {
                             it.id == deleting.id
                         }
-
                         tasks = updated
                         saveTasks(context, updated)
                         taskToDelete = null
                     }
-                ) {
-                    Text(
-                        "حذف",
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+                )
             },
             dismissButton = {
-                TextButton(
-                    onClick = {
-                        taskToDelete = null
-                    }
-                ) {
-                    Text("انصراف")
-                }
+                MasterButton(
+                    text = "انصراف",
+                    style = MasterButtonStyle.SECONDARY,
+                    onClick = { taskToDelete = null }
+                )
             }
         )
     }
 }
 
 // --------------------------------------------------
-// DRAWER ITEM
+// DRAWER
 // --------------------------------------------------
 
 @Composable
@@ -698,7 +772,6 @@ fun AppearancePage(
     onThemeChange: (Int) -> Unit,
     onAnimationChange: (Boolean) -> Unit
 ) {
-
     val themeNames = listOf(
         "مشکی و طلایی",
         "آبی مدرن",
@@ -719,7 +792,6 @@ fun AppearancePage(
             .verticalScroll(rememberScrollState())
             .padding(18.dp)
     ) {
-
         Text(
             "شخصی‌سازی ظاهر",
             fontSize = 23.sp,
@@ -744,7 +816,6 @@ fun AppearancePage(
         Spacer(Modifier.height(12.dp))
 
         themeNames.forEachIndexed { index, name ->
-
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -754,7 +825,7 @@ fun AppearancePage(
                     },
                 shape = RoundedCornerShape(16.dp),
                 border = if (themeId == index) {
-                    androidx.compose.foundation.BorderStroke(
+                    BorderStroke(
                         2.dp,
                         MaterialTheme.colorScheme.primary
                     )
@@ -763,18 +834,15 @@ fun AppearancePage(
                     containerColor = MaterialTheme.colorScheme.surface
                 )
             ) {
-
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-
                     Column(
                         modifier = Modifier.weight(1f)
                     ) {
-
                         Text(
                             name,
                             fontWeight = FontWeight.Bold,
@@ -792,18 +860,14 @@ fun AppearancePage(
 
                     RadioButton(
                         selected = themeId == index,
-                        onClick = {
-                            onThemeChange(index)
-                        }
+                        onClick = { onThemeChange(index) }
                     )
                 }
             }
         }
 
         Spacer(Modifier.height(14.dp))
-
         HorizontalDivider()
-
         Spacer(Modifier.height(16.dp))
 
         Text(
@@ -818,18 +882,15 @@ fun AppearancePage(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp)
         ) {
-
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-
                 Column(
                     modifier = Modifier.weight(1f)
                 ) {
-
                     Text(
                         "انیمیشن‌های ظریف",
                         fontWeight = FontWeight.Bold
@@ -875,10 +936,7 @@ fun DashboardPage(
     onDelete: (Task) -> Unit,
     onComplete: (Task, Boolean) -> Unit
 ) {
-
-    val completed = todayTasks.count {
-        it.completed
-    }
+    val completed = todayTasks.count { it.completed }
 
     Column(
         modifier = Modifier
@@ -886,7 +944,6 @@ fun DashboardPage(
             .verticalScroll(rememberScrollState())
             .padding(18.dp)
     ) {
-
         Text(
             "سلام! خوش آمدی 👋",
             fontSize = 24.sp,
@@ -917,7 +974,6 @@ fun DashboardPage(
         Row(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-
             SummaryCard(
                 "برنامه امروز",
                 todayTasks.size.toString(),
@@ -937,11 +993,9 @@ fun DashboardPage(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(18.dp)
         ) {
-
             Column(
                 modifier = Modifier.padding(18.dp)
             ) {
-
                 Text(
                     "پیشرفت امروز",
                     fontWeight = FontWeight.Bold
@@ -978,16 +1032,12 @@ fun DashboardPage(
         Spacer(Modifier.height(10.dp))
 
         if (upcomingTasks.isEmpty()) {
-
             InfoCard(
                 "📭 برنامه‌ای وجود ندارد",
                 "اولین برنامه خودت را اضافه کن."
             )
-
         } else {
-
             upcomingTasks.take(5).forEach { task ->
-
                 TaskCard(
                     task = task,
                     onEdit = { onEdit(task) },
@@ -1001,19 +1051,13 @@ fun DashboardPage(
 
         Spacer(Modifier.height(18.dp))
 
-        Button(
+        MasterButton(
+            text = "＋ افزودن برنامه جدید",
             onClick = onAdd,
             modifier = Modifier
                 .fillMaxWidth()
-                .height(55.dp),
-            shape = RoundedCornerShape(16.dp)
-        ) {
-            Text(
-                "＋ افزودن برنامه جدید",
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
+                .height(56.dp)
+        )
 
         Spacer(Modifier.height(25.dp))
     }
@@ -1031,7 +1075,6 @@ fun TasksPage(
     onDelete: (Task) -> Unit,
     onComplete: (Task, Boolean) -> Unit
 ) {
-
     var filter by remember {
         mutableStateOf("همه")
     }
@@ -1051,7 +1094,6 @@ fun TasksPage(
             .verticalScroll(rememberScrollState())
             .padding(18.dp)
     ) {
-
         Text(
             "تمام برنامه‌های ثبت‌شده",
             fontSize = 20.sp,
@@ -1063,9 +1105,7 @@ fun TasksPage(
         Row(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-
             listOf("همه", "انجام نشده", "انجام شده").forEach {
-
                 FilterChip(
                     selected = filter == it,
                     onClick = { filter = it },
@@ -1081,7 +1121,6 @@ fun TasksPage(
         Spacer(Modifier.height(12.dp))
 
         if (filtered.isEmpty()) {
-
             InfoCard(
                 "برنامه‌ای پیدا نشد",
                 "برای شروع یک برنامه جدید اضافه کن."
@@ -1089,7 +1128,6 @@ fun TasksPage(
         }
 
         filtered.forEach { task ->
-
             TaskCard(
                 task = task,
                 onEdit = { onEdit(task) },
@@ -1102,12 +1140,11 @@ fun TasksPage(
 
         Spacer(Modifier.height(12.dp))
 
-        Button(
+        MasterButton(
+            text = "＋ افزودن برنامه",
             onClick = onAdd,
             modifier = Modifier.fillMaxWidth()
-        ) {
-            Text("＋ افزودن برنامه")
-        }
+        )
 
         Spacer(Modifier.height(25.dp))
     }
@@ -1123,11 +1160,7 @@ fun ProgressPage(
     todayTasks: List<Task>,
     progress: Float
 ) {
-
-    val completedAll = tasks.count {
-        it.completed
-    }
-
+    val completedAll = tasks.count { it.completed }
     val pendingAll = tasks.size - completedAll
 
     val totalMinutes = tasks.sumOf {
@@ -1140,7 +1173,6 @@ fun ProgressPage(
             .verticalScroll(rememberScrollState())
             .padding(18.dp)
     ) {
-
         Text(
             "گزارش عملکرد",
             fontSize = 23.sp,
@@ -1159,11 +1191,9 @@ fun ProgressPage(
         Card(
             modifier = Modifier.fillMaxWidth()
         ) {
-
             Column(
                 modifier = Modifier.padding(18.dp)
             ) {
-
                 Text(
                     "درصد پیشرفت امروز",
                     fontWeight = FontWeight.Bold
@@ -1231,14 +1261,12 @@ fun ProgressPage(
 
 @Composable
 fun ShiftsPage() {
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(18.dp)
     ) {
-
         Text(
             "مدیریت شیفت‌های کاری",
             fontSize = 23.sp,
@@ -1247,24 +1275,15 @@ fun ShiftsPage() {
 
         Spacer(Modifier.height(18.dp))
 
-        InfoCard(
-            "☀️ شیفت D",
-            "صبح: 07:00 تا 14:00"
-        )
+        InfoCard("☀️ شیفت D", "صبح: 07:00 تا 14:00")
 
         Spacer(Modifier.height(12.dp))
 
-        InfoCard(
-            "🌇 شیفت E",
-            "عصر: 14:00 تا 21:00"
-        )
+        InfoCard("🌇 شیفت E", "عصر: 14:00 تا 21:00")
 
         Spacer(Modifier.height(12.dp))
 
-        InfoCard(
-            "🌙 شیفت N",
-            "شب: 21:00 تا 07:00 روز بعد"
-        )
+        InfoCard("🌙 شیفت N", "شب: 21:00 تا 07:00 روز بعد")
 
         Spacer(Modifier.height(20.dp))
 
@@ -1291,14 +1310,12 @@ fun ShiftsPage() {
 fun SettingsPage(
     onAppearanceClick: () -> Unit
 ) {
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(18.dp)
     ) {
-
         Text(
             "تنظیمات برنامه",
             fontSize = 23.sp,
@@ -1315,16 +1332,13 @@ fun SettingsPage(
                 },
             shape = RoundedCornerShape(18.dp)
         ) {
-
             Row(
                 modifier = Modifier.padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-
                 Column(
                     modifier = Modifier.weight(1f)
                 ) {
-
                     Text(
                         "🎨 ظاهر برنامه",
                         fontWeight = FontWeight.Bold,
@@ -1333,9 +1347,7 @@ fun SettingsPage(
 
                     Spacer(Modifier.height(6.dp))
 
-                    Text(
-                        "انتخاب تم و تنظیم انیمیشن‌ها"
-                    )
+                    Text("انتخاب تم و تنظیم انیمیشن‌ها")
                 }
 
                 Text(
@@ -1355,10 +1367,7 @@ fun SettingsPage(
 
         Spacer(Modifier.height(12.dp))
 
-        InfoCard(
-            "📱 نسخه برنامه",
-            "Time Master"
-        )
+        InfoCard("📱 نسخه برنامه", "Time Master")
     }
 }
 
@@ -1373,18 +1382,15 @@ fun TaskCard(
     onDelete: () -> Unit,
     onComplete: (Boolean) -> Unit
 ) {
-
     Card(
         modifier = Modifier
             .fillMaxWidth()
             .padding(bottom = 12.dp),
         shape = RoundedCornerShape(18.dp)
     ) {
-
         Column(
             modifier = Modifier.padding(16.dp)
         ) {
-
             Text(
                 task.title,
                 fontSize = 17.sp,
@@ -1422,7 +1428,6 @@ fun TaskCard(
             Row(
                 verticalAlignment = Alignment.CenterVertically
             ) {
-
                 Checkbox(
                     checked = task.completed,
                     onCheckedChange = onComplete
@@ -1435,19 +1440,22 @@ fun TaskCard(
             }
 
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                MasterButton(
+                    text = "ویرایش",
+                    onClick = onEdit,
+                    modifier = Modifier.weight(1f),
+                    style = MasterButtonStyle.SECONDARY
+                )
 
-                OutlinedButton(onClick = onEdit) {
-                    Text("ویرایش")
-                }
-
-                OutlinedButton(onClick = onDelete) {
-                    Text(
-                        "حذف",
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
+                MasterButton(
+                    text = "حذف",
+                    onClick = onDelete,
+                    modifier = Modifier.weight(1f),
+                    style = MasterButtonStyle.DANGER
+                )
             }
         }
     }
@@ -1462,16 +1470,13 @@ fun InfoCard(
     title: String,
     description: String
 ) {
-
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp)
     ) {
-
         Column(
             modifier = Modifier.padding(18.dp)
         ) {
-
             Text(
                 title,
                 fontSize = 17.sp,
@@ -1498,16 +1503,13 @@ fun SummaryCard(
     value: String,
     modifier: Modifier = Modifier
 ) {
-
     Card(
         modifier = modifier,
         shape = RoundedCornerShape(18.dp)
     ) {
-
         Column(
             modifier = Modifier.padding(16.dp)
         ) {
-
             Text(
                 value,
                 fontSize = 26.sp,
@@ -1532,7 +1534,6 @@ fun TaskEditorDialog(
     onDismiss: () -> Unit,
     onSave: (Task) -> Unit
 ) {
-
     val context = LocalContext.current
 
     var title by remember(initialTask?.id) {
@@ -1588,23 +1589,21 @@ fun TaskEditorDialog(
                     .heightIn(max = 480.dp)
                     .verticalScroll(rememberScrollState())
             ) {
-
                 OutlinedTextField(
                     value = title,
                     onValueChange = {
                         title = it
                         showError = false
                     },
-                    label = {
-                        Text("عنوان برنامه")
-                    },
+                    label = { Text("عنوان برنامه") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
 
                 Spacer(Modifier.height(12.dp))
 
-                OutlinedButton(
+                MasterButton(
+                    text = "📅 انتخاب تاریخ: $date",
                     onClick = {
                         DatePickerDialog(
                             context,
@@ -1622,17 +1621,16 @@ fun TaskEditorDialog(
                             calendar.get(Calendar.DAY_OF_MONTH)
                         ).show()
                     },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("انتخاب تاریخ: $date")
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MasterButtonStyle.SECONDARY
+                )
 
                 Spacer(Modifier.height(8.dp))
 
-                OutlinedButton(
+                MasterButton(
+                    text = "🕘 ساعت شروع: $startTime",
                     onClick = {
                         val parts = startTime.split(":")
-
                         val hour = parts.getOrNull(0)?.toIntOrNull() ?: 9
                         val minute = parts.getOrNull(1)?.toIntOrNull() ?: 0
 
@@ -1651,17 +1649,16 @@ fun TaskEditorDialog(
                             true
                         ).show()
                     },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("ساعت شروع: $startTime")
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MasterButtonStyle.SECONDARY
+                )
 
                 Spacer(Modifier.height(8.dp))
 
-                OutlinedButton(
+                MasterButton(
+                    text = "🕙 ساعت پایان: $endTime",
                     onClick = {
                         val parts = endTime.split(":")
-
                         val hour = parts.getOrNull(0)?.toIntOrNull() ?: 10
                         val minute = parts.getOrNull(1)?.toIntOrNull() ?: 0
 
@@ -1680,10 +1677,9 @@ fun TaskEditorDialog(
                             true
                         ).show()
                     },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("ساعت پایان: $endTime")
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                    style = MasterButtonStyle.SECONDARY
+                )
 
                 Spacer(Modifier.height(8.dp))
 
@@ -1710,17 +1706,11 @@ fun TaskEditorDialog(
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-
                     listOf("کم", "متوسط", "زیاد").forEach { level ->
-
                         FilterChip(
                             selected = priority == level,
-                            onClick = {
-                                priority = level
-                            },
-                            label = {
-                                Text(level)
-                            }
+                            onClick = { priority = level },
+                            label = { Text(level) }
                         )
                     }
                 }
@@ -1729,12 +1719,8 @@ fun TaskEditorDialog(
 
                 OutlinedTextField(
                     value = description,
-                    onValueChange = {
-                        description = it
-                    },
-                    label = {
-                        Text("توضیحات (اختیاری)")
-                    },
+                    onValueChange = { description = it },
+                    label = { Text("توضیحات (اختیاری)") },
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                     maxLines = 4
@@ -1752,16 +1738,19 @@ fun TaskEditorDialog(
         },
 
         confirmButton = {
-            TextButton(
+            MasterButton(
+                text = if (initialTask == null) {
+                    "ذخیره برنامه"
+                } else {
+                    "ذخیره تغییرات"
+                },
                 onClick = {
-
                     val duration = taskDurationMinutes(
                         startTime,
                         endTime
                     )
 
                     if (title.isNotBlank() && duration > 0) {
-
                         onSave(
                             Task(
                                 title = title.trim(),
@@ -1775,27 +1764,19 @@ fun TaskEditorDialog(
                                 completed = initialTask?.completed ?: false
                             )
                         )
-
                     } else {
                         showError = true
                     }
                 }
-            ) {
-
-                Text(
-                    if (initialTask == null) {
-                        "ذخیره برنامه"
-                    } else {
-                        "ذخیره تغییرات"
-                    }
-                )
-            }
+            )
         },
 
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("انصراف")
-            }
+            MasterButton(
+                text = "انصراف",
+                onClick = onDismiss,
+                style = MasterButtonStyle.SECONDARY
+            )
         }
     )
 }

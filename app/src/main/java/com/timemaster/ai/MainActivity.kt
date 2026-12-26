@@ -1,16 +1,6 @@
+
 package com.timemaster.ai
 
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.material3.ModalNavigationDrawer
-import androidx.compose.material3.NavigationDrawerItem
-import androidx.compose.material3.rememberDrawerState
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
-import androidx.compose.ui.graphics.Color
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
@@ -19,17 +9,19 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.Color
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -38,21 +30,17 @@ import java.util.UUID
 private val TimeMasterGoldScheme = darkColorScheme(
     primary = Color(0xFFD4AF37),
     onPrimary = Color(0xFF111111),
-
     secondary = Color(0xFFFFD700),
     onSecondary = Color(0xFF111111),
-
     background = Color(0xFF101010),
     onBackground = Color(0xFFF5F5F5),
-
     surface = Color(0xFF1C1C1C),
     onSurface = Color(0xFFF5F5F5),
-
     surfaceVariant = Color(0xFF292929),
     onSurfaceVariant = Color(0xFFBDBDBD),
-
     error = Color(0xFFFF5252)
 )
+
 data class Task(
     val title: String,
     val date: String,
@@ -60,10 +48,54 @@ data class Task(
     val endTime: String,
     val priority: String,
     val description: String,
-    val id: String = UUID.randomUUID().toString()
+    val id: String = UUID.randomUUID().toString(),
+    val completed: Boolean = false
 )
 
+// محاسبه مدت فعالیت با پشتیبانی از عبور نیمه‌شب
+fun taskDurationMinutes(startTime: String, endTime: String): Int {
+    return try {
+        val start = startTime.split(":")
+        val end = endTime.split(":")
+
+        val startMinutes =
+            start[0].toInt() * 60 + start[1].toInt()
+
+        val endMinutes =
+            end[0].toInt() * 60 + end[1].toInt()
+
+        if (
+            startMinutes !in 0 until 1440 ||
+            endMinutes !in 0 until 1440
+        ) {
+            return 0
+        }
+
+        (endMinutes - startMinutes + 1440) % 1440
+    } catch (_: Exception) {
+        0
+    }
+}
+
+// نمایش مدت فعالیت
+fun formatTaskDuration(minutes: Int): String {
+    val hours = minutes / 60
+    val remainingMinutes = minutes % 60
+
+    return when {
+        hours > 0 && remainingMinutes > 0 ->
+            "$hours ساعت و $remainingMinutes دقیقه"
+
+        hours > 0 ->
+            "$hours ساعت"
+
+        else ->
+            "$remainingMinutes دقیقه"
+    }
+}
+
 class MainActivity : ComponentActivity() {
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -71,19 +103,22 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(
                 LocalLayoutDirection provides LayoutDirection.Rtl
             ) {
-        MaterialTheme(
-    colorScheme = TimeMasterGoldScheme
-) {
-    TimeMasterHome()
-        }
+                MaterialTheme(
+                    colorScheme = TimeMasterGoldScheme
+                ) {
+                    TimeMasterHome()
+                }
             }
         }
     }
 }
 
+// بارگذاری برنامه‌ها
 fun loadTasks(context: Context): List<Task> {
+
     val prefs = context.getSharedPreferences(
-        "TimeMasterData", Context.MODE_PRIVATE
+        "TimeMasterData",
+        Context.MODE_PRIVATE
     )
 
     val json = prefs.getString("tasks", "[]") ?: "[]"
@@ -93,6 +128,7 @@ fun loadTasks(context: Context): List<Task> {
         val array = JSONArray(json)
 
         for (i in 0 until array.length()) {
+
             val item = array.getJSONObject(i)
 
             result.add(
@@ -102,13 +138,17 @@ fun loadTasks(context: Context): List<Task> {
                     startTime = item.getString("startTime"),
                     endTime = item.getString("endTime"),
                     priority = item.getString("priority"),
-                    description = item.getString("description"),
+                    description = item.optString("description", ""),
                     id = item.optString("id")
                         .takeIf { it.isNotBlank() }
-                        ?: UUID.randomUUID().toString()
+                        ?: UUID.randomUUID().toString(),
+
+                    // سازگاری با اطلاعات نسخه‌های قبلی
+                    completed = item.optBoolean("completed", false)
                 )
             )
         }
+
     } catch (_: Exception) {
         return emptyList()
     }
@@ -116,10 +156,13 @@ fun loadTasks(context: Context): List<Task> {
     return result
 }
 
+// ذخیره برنامه‌ها
 fun saveTasks(context: Context, tasks: List<Task>) {
+
     val array = JSONArray()
 
     tasks.forEach { task ->
+
         val item = JSONObject()
 
         item.put("id", task.id)
@@ -129,27 +172,32 @@ fun saveTasks(context: Context, tasks: List<Task>) {
         item.put("endTime", task.endTime)
         item.put("priority", task.priority)
         item.put("description", task.description)
+        item.put("completed", task.completed)
 
         array.put(item)
     }
 
     context.getSharedPreferences(
-        "TimeMasterData", Context.MODE_PRIVATE
+        "TimeMasterData",
+        Context.MODE_PRIVATE
     ).edit()
         .putString("tasks", array.toString())
         .apply()
 }
 
+// تاریخ امروز
 fun currentDate(): String {
+
     val c = Calendar.getInstance()
+
     return String.format(
+        java.util.Locale.US,
         "%04d/%02d/%02d",
         c.get(Calendar.YEAR),
         c.get(Calendar.MONTH) + 1,
         c.get(Calendar.DAY_OF_MONTH)
     )
 }
-
 
 @Composable
 fun TimeMasterHome() {
@@ -182,6 +230,10 @@ fun TimeMasterHome() {
 
     val todayTasks = tasks.filter {
         it.date == today
+    }
+
+    val todayCompleted = todayTasks.count {
+        it.completed
     }
 
     val upcomingTasks = tasks
@@ -275,7 +327,7 @@ fun TimeMasterHome() {
 
             Spacer(Modifier.height(24.dp))
 
-            // Dashboard title
+            // Dashboard
 
             Text(
                 text = "داشبورد امروز",
@@ -284,8 +336,6 @@ fun TimeMasterHome() {
             )
 
             Spacer(Modifier.height(14.dp))
-
-            // Statistics cards
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -299,6 +349,7 @@ fun TimeMasterHome() {
                         containerColor = surface
                     )
                 ) {
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -330,28 +381,71 @@ fun TimeMasterHome() {
                         containerColor = surface
                     )
                 ) {
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(16.dp)
                     ) {
 
-                        Text("📝", fontSize = 25.sp)
+                        Text("✅", fontSize = 25.sp)
 
                         Spacer(Modifier.height(8.dp))
 
                         Text(
-                            text = "${tasks.size}",
+                            text = "$todayCompleted",
                             fontSize = 26.sp,
                             fontWeight = FontWeight.Bold,
                             color = primary
                         )
 
                         Text(
-                            text = "کل برنامه‌ها",
+                            text = "انجام شده امروز",
                             fontSize = 13.sp
                         )
                     }
+                }
+            }
+
+            Spacer(Modifier.height(18.dp))
+
+            // Progress card
+
+            val progress = if (todayTasks.isEmpty()) {
+                0f
+            } else {
+                todayCompleted.toFloat() / todayTasks.size
+            }
+
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+
+                Column(
+                    modifier = Modifier.padding(18.dp)
+                ) {
+
+                    Text(
+                        text = "پیشرفت امروز",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(Modifier.height(12.dp))
+
+                    LinearProgressIndicator(
+                        progress = { progress },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+
+                    Spacer(Modifier.height(8.dp))
+
+                    Text(
+                        text = "${(progress * 100).toInt()} درصد تکمیل شده",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
 
@@ -413,6 +507,7 @@ fun TimeMasterHome() {
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(18.dp)
                 ) {
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -457,7 +552,15 @@ fun TimeMasterHome() {
                             Text(
                                 text = task.title,
                                 fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                textDecoration = if (task.completed)
+                                    TextDecoration.LineThrough
+                                else
+                                    TextDecoration.None,
+                                color = if (task.completed)
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                else
+                                    MaterialTheme.colorScheme.onSurface
                             )
 
                             Spacer(Modifier.height(8.dp))
@@ -468,14 +571,62 @@ fun TimeMasterHome() {
                                 "⏰ ${task.startTime} تا ${task.endTime}"
                             )
 
+                            Text(
+                                "⌛ مدت: ${
+                                    formatTaskDuration(
+                                        taskDurationMinutes(
+                                            task.startTime,
+                                            task.endTime
+                                        )
+                                    )
+                                }"
+                            )
+
                             Text("⭐ اولویت: ${task.priority}")
 
                             if (task.description.isNotBlank()) {
+
                                 Spacer(Modifier.height(6.dp))
+
                                 Text("توضیحات: ${task.description}")
                             }
 
-                            Spacer(Modifier.height(12.dp))
+                            Spacer(Modifier.height(10.dp))
+
+                            Row(
+                                verticalAlignment =
+                                    androidx.compose.ui.Alignment.CenterVertically
+                            ) {
+
+                                Checkbox(
+                                    checked = task.completed,
+                                    onCheckedChange = { checked ->
+
+                                        val updated = tasks.map { oldTask ->
+                                            if (oldTask.id == task.id) {
+                                                oldTask.copy(
+                                                    completed = checked
+                                                )
+                                            } else {
+                                                oldTask
+                                            }
+                                        }
+
+                                        tasks = updated
+                                        saveTasks(context, updated)
+                                    }
+                                )
+
+                                Text(
+                                    text = if (task.completed)
+                                        "انجام شده"
+                                    else
+                                        "علامت‌گذاری به‌عنوان انجام شده",
+                                    fontSize = 13.sp
+                                )
+                            }
+
+                            Spacer(Modifier.height(8.dp))
 
                             Row(
                                 horizontalArrangement =
@@ -522,6 +673,7 @@ fun TimeMasterHome() {
                     .height(55.dp),
                 shape = RoundedCornerShape(18.dp)
             ) {
+
                 Text(
                     text = "＋ افزودن برنامه جدید",
                     fontSize = 16.sp,
@@ -548,13 +700,20 @@ fun TimeMasterHome() {
             onSave = { updatedTask ->
 
                 val updated = if (editingTask == null) {
+
                     tasks + updatedTask
+
                 } else {
+
                     tasks.map { oldTask ->
-                        if (oldTask.id == updatedTask.id)
-                            updatedTask
-                        else
+
+                        if (oldTask.id == updatedTask.id) {
+                            updatedTask.copy(
+                                completed = oldTask.completed
+                            )
+                        } else {
                             oldTask
+                        }
                     }
                 }
 
@@ -589,6 +748,7 @@ fun TimeMasterHome() {
             },
 
             confirmButton = {
+
                 TextButton(
                     onClick = {
 
@@ -601,6 +761,7 @@ fun TimeMasterHome() {
                         taskToDelete = null
                     }
                 ) {
+
                     Text(
                         "بله، حذف شود",
                         color = MaterialTheme.colorScheme.error
@@ -609,6 +770,7 @@ fun TimeMasterHome() {
             },
 
             dismissButton = {
+
                 TextButton(
                     onClick = {
                         taskToDelete = null
@@ -620,7 +782,7 @@ fun TimeMasterHome() {
         )
     }
 
-    // Shift dialog (temporary)
+    // Temporary shift dialog
 
     if (showShiftDialog) {
 
@@ -640,6 +802,7 @@ fun TimeMasterHome() {
             },
 
             confirmButton = {
+
                 TextButton(
                     onClick = {
                         showShiftDialog = false
@@ -707,6 +870,7 @@ fun TaskEditorDialog(
         },
 
         text = {
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -731,10 +895,13 @@ fun TaskEditorDialog(
 
                 OutlinedButton(
                     onClick = {
+
                         DatePickerDialog(
                             context,
                             { _, year, month, day ->
+
                                 date = String.format(
+                                    java.util.Locale.US,
                                     "%04d/%02d/%02d",
                                     year,
                                     month + 1,
@@ -755,15 +922,24 @@ fun TaskEditorDialog(
 
                 OutlinedButton(
                     onClick = {
+
                         val parts = startTime.split(":")
-                        val hour = parts.getOrNull(0)?.toIntOrNull() ?: 9
-                        val minute = parts.getOrNull(1)?.toIntOrNull() ?: 0
+
+                        val hour =
+                            parts.getOrNull(0)?.toIntOrNull() ?: 9
+
+                        val minute =
+                            parts.getOrNull(1)?.toIntOrNull() ?: 0
 
                         TimePickerDialog(
                             context,
                             { _, h, m ->
+
                                 startTime = String.format(
-                                    "%02d:%02d", h, m
+                                    java.util.Locale.US,
+                                    "%02d:%02d",
+                                    h,
+                                    m
                                 )
                             },
                             hour,
@@ -780,15 +956,24 @@ fun TaskEditorDialog(
 
                 OutlinedButton(
                     onClick = {
+
                         val parts = endTime.split(":")
-                        val hour = parts.getOrNull(0)?.toIntOrNull() ?: 10
-                        val minute = parts.getOrNull(1)?.toIntOrNull() ?: 0
+
+                        val hour =
+                            parts.getOrNull(0)?.toIntOrNull() ?: 10
+
+                        val minute =
+                            parts.getOrNull(1)?.toIntOrNull() ?: 0
 
                         TimePickerDialog(
                             context,
                             { _, h, m ->
+
                                 endTime = String.format(
-                                    "%02d:%02d", h, m
+                                    java.util.Locale.US,
+                                    "%02d:%02d",
+                                    h,
+                                    m
                                 )
                             },
                             hour,
@@ -801,6 +986,24 @@ fun TaskEditorDialog(
                     Text("ساعت پایان: $endTime")
                 }
 
+                Spacer(Modifier.height(8.dp))
+
+                // Preview duration
+
+                val duration = taskDurationMinutes(
+                    startTime,
+                    endTime
+                )
+
+                if (duration > 0) {
+
+                    Text(
+                        text = "مدت فعالیت: ${formatTaskDuration(duration)}",
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+
                 Spacer(Modifier.height(12.dp))
 
                 Text(
@@ -809,9 +1012,12 @@ fun TaskEditorDialog(
                 )
 
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement =
+                        Arrangement.spacedBy(4.dp)
                 ) {
+
                     listOf("کم", "متوسط", "زیاد").forEach { level ->
+
                         FilterChip(
                             selected = priority == level,
                             onClick = {
@@ -840,10 +1046,11 @@ fun TaskEditorDialog(
                 )
 
                 if (showError) {
+
                     Spacer(Modifier.height(8.dp))
 
                     Text(
-                        "عنوان را وارد کن و ساعت پایان باید بعد از شروع باشد.",
+                        "عنوان را وارد کن و ساعت شروع و پایان نباید یکسان باشند.",
                         color = MaterialTheme.colorScheme.error
                     )
                 }
@@ -851,12 +1058,20 @@ fun TaskEditorDialog(
         },
 
         confirmButton = {
+
             TextButton(
                 onClick = {
+
+                    val validDuration = taskDurationMinutes(
+                        startTime,
+                        endTime
+                    )
+
                     if (
                         title.isNotBlank() &&
-                        endTime > startTime
+                        validDuration > 0
                     ) {
+
                         onSave(
                             Task(
                                 title = title.trim(),
@@ -866,14 +1081,18 @@ fun TaskEditorDialog(
                                 priority = priority,
                                 description = description.trim(),
                                 id = initialTask?.id
-                                    ?: UUID.randomUUID().toString()
+                                    ?: UUID.randomUUID().toString(),
+                                completed = initialTask?.completed ?: false
                             )
                         )
+
                     } else {
+
                         showError = true
                     }
                 }
             ) {
+
                 Text(
                     if (initialTask == null)
                         "ذخیره برنامه"
@@ -884,6 +1103,7 @@ fun TaskEditorDialog(
         },
 
         dismissButton = {
+
             TextButton(onClick = onDismiss) {
                 Text("انصراف")
             }

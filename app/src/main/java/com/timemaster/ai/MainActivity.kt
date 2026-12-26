@@ -1,4 +1,3 @@
-
 package com.timemaster.ai
 
 import android.app.DatePickerDialog
@@ -7,12 +6,14 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -26,12 +27,12 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 import java.util.UUID
+import kotlinx.coroutines.launch
 
 private val TimeMasterGoldScheme = darkColorScheme(
     primary = Color(0xFFD4AF37),
     onPrimary = Color(0xFF111111),
     secondary = Color(0xFFFFD700),
-    onSecondary = Color(0xFF111111),
     background = Color(0xFF101010),
     onBackground = Color(0xFFF5F5F5),
     surface = Color(0xFF1C1C1C),
@@ -52,70 +53,47 @@ data class Task(
     val completed: Boolean = false
 )
 
-// محاسبه مدت فعالیت با پشتیبانی از عبور نیمه‌شب
 fun taskDurationMinutes(startTime: String, endTime: String): Int {
     return try {
         val start = startTime.split(":")
         val end = endTime.split(":")
 
-        val startMinutes =
-            start[0].toInt() * 60 + start[1].toInt()
+        val s = start[0].toInt() * 60 + start[1].toInt()
+        val e = end[0].toInt() * 60 + end[1].toInt()
 
-        val endMinutes =
-            end[0].toInt() * 60 + end[1].toInt()
-
-        if (
-            startMinutes !in 0 until 1440 ||
-            endMinutes !in 0 until 1440
-        ) {
+        if (s !in 0 until 1440 || e !in 0 until 1440) {
             return 0
         }
 
-        (endMinutes - startMinutes + 1440) % 1440
+        (e - s + 1440) % 1440
     } catch (_: Exception) {
         0
     }
 }
 
-// نمایش مدت فعالیت
 fun formatTaskDuration(minutes: Int): String {
-    val hours = minutes / 60
-    val remainingMinutes = minutes % 60
+    val h = minutes / 60
+    val m = minutes % 60
 
     return when {
-        hours > 0 && remainingMinutes > 0 ->
-            "$hours ساعت و $remainingMinutes دقیقه"
-
-        hours > 0 ->
-            "$hours ساعت"
-
-        else ->
-            "$remainingMinutes دقیقه"
+        h > 0 && m > 0 -> "$h ساعت و $m دقیقه"
+        h > 0 -> "$h ساعت"
+        else -> "$m دقیقه"
     }
 }
 
-class MainActivity : ComponentActivity() {
-
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-
-        setContent {
-            CompositionLocalProvider(
-                LocalLayoutDirection provides LayoutDirection.Rtl
-            ) {
-                MaterialTheme(
-                    colorScheme = TimeMasterGoldScheme
-                ) {
-                    TimeMasterHome()
-                }
-            }
-        }
-    }
+fun currentDate(): String {
+    val c = Calendar.getInstance()
+    return String.format(
+        java.util.Locale.US,
+        "%04d/%02d/%02d",
+        c.get(Calendar.YEAR),
+        c.get(Calendar.MONTH) + 1,
+        c.get(Calendar.DAY_OF_MONTH)
+    )
 }
 
-// بارگذاری برنامه‌ها
 fun loadTasks(context: Context): List<Task> {
-
     val prefs = context.getSharedPreferences(
         "TimeMasterData",
         Context.MODE_PRIVATE
@@ -128,7 +106,6 @@ fun loadTasks(context: Context): List<Task> {
         val array = JSONArray(json)
 
         for (i in 0 until array.length()) {
-
             val item = array.getJSONObject(i)
 
             result.add(
@@ -139,16 +116,13 @@ fun loadTasks(context: Context): List<Task> {
                     endTime = item.getString("endTime"),
                     priority = item.getString("priority"),
                     description = item.optString("description", ""),
-                    id = item.optString("id")
-                        .takeIf { it.isNotBlank() }
-                        ?: UUID.randomUUID().toString(),
-
-                    // سازگاری با اطلاعات نسخه‌های قبلی
+                    id = item.optString("id").ifBlank {
+                        UUID.randomUUID().toString()
+                    },
                     completed = item.optBoolean("completed", false)
                 )
             )
         }
-
     } catch (_: Exception) {
         return emptyList()
     }
@@ -156,13 +130,10 @@ fun loadTasks(context: Context): List<Task> {
     return result
 }
 
-// ذخیره برنامه‌ها
 fun saveTasks(context: Context, tasks: List<Task>) {
-
     val array = JSONArray()
 
     tasks.forEach { task ->
-
         val item = JSONObject()
 
         item.put("id", task.id)
@@ -185,30 +156,37 @@ fun saveTasks(context: Context, tasks: List<Task>) {
         .apply()
 }
 
-// تاریخ امروز
-fun currentDate(): String {
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
 
-    val c = Calendar.getInstance()
-
-    return String.format(
-        java.util.Locale.US,
-        "%04d/%02d/%02d",
-        c.get(Calendar.YEAR),
-        c.get(Calendar.MONTH) + 1,
-        c.get(Calendar.DAY_OF_MONTH)
-    )
+        setContent {
+            CompositionLocalProvider(
+                LocalLayoutDirection provides LayoutDirection.Rtl
+            ) {
+                MaterialTheme(colorScheme = TimeMasterGoldScheme) {
+                    TimeMasterHome()
+                }
+            }
+        }
+    }
 }
 
 @Composable
 fun TimeMasterHome() {
 
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
 
     var tasks by remember {
         mutableStateOf(loadTasks(context))
     }
 
-    var showEditorDialog by remember {
+    var selectedPage by remember {
+        mutableStateOf("dashboard")
+    }
+
+    var showEditor by remember {
         mutableStateOf(false)
     }
 
@@ -220,20 +198,24 @@ fun TimeMasterHome() {
         mutableStateOf<Task?>(null)
     }
 
-    var showShiftDialog by remember {
-        mutableStateOf(false)
-    }
+    val drawerState = rememberDrawerState(
+        initialValue = DrawerValue.Closed
+    )
 
-    val today = remember {
-        currentDate()
-    }
+    val today = currentDate()
 
     val todayTasks = tasks.filter {
         it.date == today
     }
 
-    val todayCompleted = todayTasks.count {
+    val completed = todayTasks.count {
         it.completed
+    }
+
+    val progress = if (todayTasks.isEmpty()) {
+        0f
+    } else {
+        completed.toFloat() / todayTasks.size
     }
 
     val upcomingTasks = tasks
@@ -243,517 +225,262 @@ fun TimeMasterHome() {
                 .thenBy { it.startTime }
         )
 
-    val primary = MaterialTheme.colorScheme.primary
-    val background = MaterialTheme.colorScheme.background
-    val surface = MaterialTheme.colorScheme.surface
+    val pageTitle = when (selectedPage) {
+        "dashboard" -> "داشبورد امروز"
+        "tasks" -> "مدیریت برنامه‌ها"
+        "progress" -> "آمار و پیشرفت"
+        "shifts" -> "مدیریت شیفت‌ها"
+        "settings" -> "تنظیمات"
+        else -> "Time Master"
+    }
 
-    Surface(
-        modifier = Modifier.fillMaxSize(),
-        color = background
-    ) {
+    ModalNavigationDrawer(
+        drawerState = drawerState,
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 22.dp)
-        ) {
-
-            // Header
-
-            Text(
-                text = "سلام! خوش آمدی 👋",
-                fontSize = 25.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(Modifier.height(6.dp))
-
-            Text(
-                text = "Time Master",
-                fontSize = 27.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = primary
-            )
-
-            Spacer(Modifier.height(5.dp))
-
-            Text(
-                text = "برنامه‌ریزی هوشمند، زندگی منظم‌تر",
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(Modifier.height(24.dp))
-
-            // Date card
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = primary
-                )
+        drawerContent = {
+            ModalDrawerSheet(
+                drawerContainerColor = MaterialTheme.colorScheme.surface,
+                modifier = Modifier.width(300.dp)
             ) {
 
-                Column(
-                    modifier = Modifier.padding(20.dp)
-                ) {
-
-                    Text(
-                        text = "امروز",
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontSize = 15.sp
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Text(
-                        text = today,
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontSize = 25.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Text(
-                        text = "برای امروزت برنامه داشته باش!",
-                        color = MaterialTheme.colorScheme.onPrimary,
-                        fontSize = 13.sp
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
-
-            // Dashboard
-
-            Text(
-                text = "داشبورد امروز",
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-
-                Card(
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = surface
-                    )
-                ) {
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                    ) {
-
-                        Text("📅", fontSize = 25.sp)
-
-                        Spacer(Modifier.height(8.dp))
-
-                        Text(
-                            text = "${todayTasks.size}",
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = primary
-                        )
-
-                        Text(
-                            text = "برنامه امروز",
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-
-                Card(
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(18.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = surface
-                    )
-                ) {
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(16.dp)
-                    ) {
-
-                        Text("✅", fontSize = 25.sp)
-
-                        Spacer(Modifier.height(8.dp))
-
-                        Text(
-                            text = "$todayCompleted",
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = primary
-                        )
-
-                        Text(
-                            text = "انجام شده امروز",
-                            fontSize = 13.sp
-                        )
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(18.dp))
-
-            // Progress card
-
-            val progress = if (todayTasks.isEmpty()) {
-                0f
-            } else {
-                todayCompleted.toFloat() / todayTasks.size
-            }
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp)
-            ) {
-
-                Column(
-                    modifier = Modifier.padding(18.dp)
-                ) {
-
-                    Text(
-                        text = "پیشرفت امروز",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Spacer(Modifier.height(12.dp))
-
-                    LinearProgressIndicator(
-                        progress = { progress },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Text(
-                        text = "${(progress * 100).toInt()} درصد تکمیل شده",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(18.dp))
-
-            // Shift card
-
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(18.dp)
-            ) {
-
-                Column(
-                    modifier = Modifier.padding(18.dp)
-                ) {
-
-                    Text(
-                        text = "🕒 وضعیت شیفت کاری",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-
-                    Spacer(Modifier.height(8.dp))
-
-                    Text(
-                        text = "هنوز شیفتی ثبت نشده است.",
-                        fontSize = 14.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-
-                    Spacer(Modifier.height(12.dp))
-
-                    OutlinedButton(
-                        onClick = {
-                            showShiftDialog = true
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("مدیریت شیفت‌ها")
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
-
-            // Upcoming tasks
-
-            Text(
-                text = "برنامه‌های پیش رو",
-                fontSize = 21.sp,
-                fontWeight = FontWeight.Bold
-            )
-
-            Spacer(Modifier.height(14.dp))
-
-            if (upcomingTasks.isEmpty()) {
-
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(18.dp)
-                ) {
-
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(22.dp)
-                    ) {
-
-                        Text(
-                            text = "📭",
-                            fontSize = 32.sp
-                        )
-
-                        Spacer(Modifier.height(8.dp))
-
-                        Text(
-                            text = "هنوز برنامه‌ای ثبت نکرده‌ای.",
-                            fontWeight = FontWeight.Bold
-                        )
-
-                        Text(
-                            text = "اولین برنامه‌ات را اضافه کن.",
-                            fontSize = 13.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-            } else {
-
-                upcomingTasks.take(5).forEach { task ->
-
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(bottom = 12.dp),
-                        shape = RoundedCornerShape(18.dp)
-                    ) {
-
-                        Column(
-                            modifier = Modifier.padding(16.dp)
-                        ) {
-
-                            Text(
-                                text = task.title,
-                                fontSize = 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                textDecoration = if (task.completed)
-                                    TextDecoration.LineThrough
-                                else
-                                    TextDecoration.None,
-                                color = if (task.completed)
-                                    MaterialTheme.colorScheme.onSurfaceVariant
-                                else
-                                    MaterialTheme.colorScheme.onSurface
-                            )
-
-                            Spacer(Modifier.height(8.dp))
-
-                            Text("📅 تاریخ: ${task.date}")
-
-                            Text(
-                                "⏰ ${task.startTime} تا ${task.endTime}"
-                            )
-
-                            Text(
-                                "⌛ مدت: ${
-                                    formatTaskDuration(
-                                        taskDurationMinutes(
-                                            task.startTime,
-                                            task.endTime
-                                        )
-                                    )
-                                }"
-                            )
-
-                            Text("⭐ اولویت: ${task.priority}")
-
-                            if (task.description.isNotBlank()) {
-
-                                Spacer(Modifier.height(6.dp))
-
-                                Text("توضیحات: ${task.description}")
-                            }
-
-                            Spacer(Modifier.height(10.dp))
-
-                            Row(
-                                verticalAlignment =
-                                    androidx.compose.ui.Alignment.CenterVertically
-                            ) {
-
-                                Checkbox(
-                                    checked = task.completed,
-                                    onCheckedChange = { checked ->
-
-                                        val updated = tasks.map { oldTask ->
-                                            if (oldTask.id == task.id) {
-                                                oldTask.copy(
-                                                    completed = checked
-                                                )
-                                            } else {
-                                                oldTask
-                                            }
-                                        }
-
-                                        tasks = updated
-                                        saveTasks(context, updated)
-                                    }
-                                )
-
-                                Text(
-                                    text = if (task.completed)
-                                        "انجام شده"
-                                    else
-                                        "علامت‌گذاری به‌عنوان انجام شده",
-                                    fontSize = 13.sp
-                                )
-                            }
-
-                            Spacer(Modifier.height(8.dp))
-
-                            Row(
-                                horizontalArrangement =
-                                    Arrangement.spacedBy(8.dp)
-                            ) {
-
-                                OutlinedButton(
-                                    onClick = {
-                                        editingTask = task
-                                        showEditorDialog = true
-                                    }
-                                ) {
-                                    Text("ویرایش")
-                                }
-
-                                OutlinedButton(
-                                    onClick = {
-                                        taskToDelete = task
-                                    },
-                                    colors = ButtonDefaults.outlinedButtonColors(
-                                        contentColor =
-                                            MaterialTheme.colorScheme.error
-                                    )
-                                ) {
-                                    Text("حذف")
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(12.dp))
-
-            // Add task button
-
-            Button(
-                onClick = {
-                    editingTask = null
-                    showEditorDialog = true
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(55.dp),
-                shape = RoundedCornerShape(18.dp)
-            ) {
+                Spacer(Modifier.height(24.dp))
 
                 Text(
-                    text = "＋ افزودن برنامه جدید",
-                    fontSize = 16.sp,
-                    fontWeight = FontWeight.Bold
+                    text = "TIME MASTER",
+                    modifier = Modifier.padding(20.dp),
+                    fontSize = 25.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.primary
+                )
+
+                Text(
+                    text = "مدیریت زمان و زندگی",
+                    modifier = Modifier.padding(
+                        start = 20.dp,
+                        end = 20.dp,
+                        bottom = 20.dp
+                    ),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                HorizontalDivider()
+
+                DrawerItem(
+                    title = "🏠  داشبورد امروز",
+                    selected = selectedPage == "dashboard"
+                ) {
+                    selectedPage = "dashboard"
+                    scope.launch { drawerState.close() }
+                }
+
+                DrawerItem(
+                    title = "📋  برنامه‌های من",
+                    selected = selectedPage == "tasks"
+                ) {
+                    selectedPage = "tasks"
+                    scope.launch { drawerState.close() }
+                }
+
+                DrawerItem(
+                    title = "📊  آمار و پیشرفت",
+                    selected = selectedPage == "progress"
+                ) {
+                    selectedPage = "progress"
+                    scope.launch { drawerState.close() }
+                }
+
+                DrawerItem(
+                    title = "🕒  مدیریت شیفت‌ها",
+                    selected = selectedPage == "shifts"
+                ) {
+                    selectedPage = "shifts"
+                    scope.launch { drawerState.close() }
+                }
+
+                DrawerItem(
+                    title = "⚙️  تنظیمات",
+                    selected = selectedPage == "settings"
+                ) {
+                    selectedPage = "settings"
+                    scope.launch { drawerState.close() }
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                HorizontalDivider()
+
+                Text(
+                    text = "Time Master | نسخه اولیه",
+                    modifier = Modifier.padding(20.dp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp
                 )
             }
+        }
+    ) {
 
-            Spacer(Modifier.height(30.dp))
+        Scaffold(
+            topBar = {
+                Surface(
+                    color = MaterialTheme.colorScheme.surface,
+                    shadowElevation = 3.dp
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(60.dp)
+                            .padding(horizontal = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+
+                        TextButton(
+                            onClick = {
+                                scope.launch {
+                                    drawerState.open()
+                                }
+                            }
+                        ) {
+                            Text(
+                                "☰",
+                                fontSize = 27.sp,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        Text(
+                            text = pageTitle,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+        ) { padding ->
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+            ) {
+
+                when (selectedPage) {
+
+                    "dashboard" -> DashboardPage(
+                        tasks = tasks,
+                        today = today,
+                        todayTasks = todayTasks,
+                        upcomingTasks = upcomingTasks,
+                        progress = progress,
+                        onAdd = {
+                            editingTask = null
+                            showEditor = true
+                        },
+                        onEdit = { task ->
+                            editingTask = task
+                            showEditor = true
+                        },
+                        onDelete = { task ->
+                            taskToDelete = task
+                        },
+                        onComplete = { task, checked ->
+                            val updated = tasks.map {
+                                if (it.id == task.id) {
+                                    it.copy(completed = checked)
+                                } else it
+                            }
+
+                            tasks = updated
+                            saveTasks(context, updated)
+                        }
+                    )
+
+                    "tasks" -> TasksPage(
+                        tasks = tasks,
+                        onAdd = {
+                            editingTask = null
+                            showEditor = true
+                        },
+                        onEdit = { task ->
+                            editingTask = task
+                            showEditor = true
+                        },
+                        onDelete = { task ->
+                            taskToDelete = task
+                        },
+                        onComplete = { task, checked ->
+                            val updated = tasks.map {
+                                if (it.id == task.id) {
+                                    it.copy(completed = checked)
+                                } else it
+                            }
+
+                            tasks = updated
+                            saveTasks(context, updated)
+                        }
+                    )
+
+                    "progress" -> ProgressPage(
+                        tasks = tasks,
+                        todayTasks = todayTasks,
+                        progress = progress
+                    )
+
+                    "shifts" -> ShiftsPage()
+
+                    "settings" -> SettingsPage()
+                }
+            }
         }
     }
 
-    // Add and edit dialog
-
-    if (showEditorDialog) {
-
+    if (showEditor) {
         TaskEditorDialog(
             initialTask = editingTask,
-
             onDismiss = {
-                showEditorDialog = false
+                showEditor = false
                 editingTask = null
             },
-
             onSave = { updatedTask ->
 
                 val updated = if (editingTask == null) {
-
                     tasks + updatedTask
-
                 } else {
-
-                    tasks.map { oldTask ->
-
-                        if (oldTask.id == updatedTask.id) {
+                    tasks.map { old ->
+                        if (old.id == updatedTask.id) {
                             updatedTask.copy(
-                                completed = oldTask.completed
+                                completed = old.completed
                             )
-                        } else {
-                            oldTask
-                        }
+                        } else old
                     }
                 }
 
                 tasks = updated
                 saveTasks(context, updated)
 
-                showEditorDialog = false
+                showEditor = false
                 editingTask = null
             }
         )
     }
 
-    // Delete confirmation
+    val deleting = taskToDelete
 
-    val deletingTask = taskToDelete
-
-    if (deletingTask != null) {
-
+    if (deleting != null) {
         AlertDialog(
             onDismissRequest = {
                 taskToDelete = null
             },
-
             title = {
                 Text("حذف برنامه")
             },
-
             text = {
-                Text(
-                    "آیا مطمئنی می‌خواهی برنامه «${deletingTask.title}» را حذف کنی؟"
-                )
+                Text("آیا برنامه «${deleting.title}» حذف شود؟")
             },
-
             confirmButton = {
-
                 TextButton(
                     onClick = {
-
                         val updated = tasks.filterNot {
-                            it.id == deletingTask.id
+                            it.id == deleting.id
                         }
 
                         tasks = updated
@@ -761,16 +488,13 @@ fun TimeMasterHome() {
                         taskToDelete = null
                     }
                 ) {
-
                     Text(
-                        "بله، حذف شود",
+                        "حذف",
                         color = MaterialTheme.colorScheme.error
                     )
                 }
             },
-
             dismissButton = {
-
                 TextButton(
                     onClick = {
                         taskToDelete = null
@@ -781,37 +505,609 @@ fun TimeMasterHome() {
             }
         )
     }
+}
 
-    // Temporary shift dialog
+@Composable
+fun DrawerItem(
+    title: String,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    NavigationDrawerItem(
+        label = {
+            Text(
+                title,
+                fontSize = 15.sp
+            )
+        },
+        selected = selected,
+        onClick = onClick,
+        modifier = Modifier.padding(
+            horizontal = 12.dp,
+            vertical = 4.dp
+        ),
+        shape = RoundedCornerShape(14.dp)
+    )
+}
 
-    if (showShiftDialog) {
+@Composable
+fun DashboardPage(
+    tasks: List<Task>,
+    today: String,
+    todayTasks: List<Task>,
+    upcomingTasks: List<Task>,
+    progress: Float,
+    onAdd: () -> Unit,
+    onEdit: (Task) -> Unit,
+    onDelete: (Task) -> Unit,
+    onComplete: (Task, Boolean) -> Unit
+) {
 
-        AlertDialog(
-            onDismissRequest = {
-                showShiftDialog = false
-            },
+    val completed = todayTasks.count {
+        it.completed
+    }
 
-            title = {
-                Text("مدیریت شیفت‌ها")
-            },
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(18.dp)
+    ) {
 
-            text = {
+        Text(
+            "سلام! خوش آمدی 👋",
+            fontSize = 24.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Text(
+            "Time Master",
+            fontSize = 27.sp,
+            fontWeight = FontWeight.ExtraBold,
+            color = MaterialTheme.colorScheme.primary
+        )
+
+        Spacer(Modifier.height(18.dp))
+
+        InfoCard("📅 امروز", today)
+
+        Spacer(Modifier.height(16.dp))
+
+        Text(
+            "داشبورد امروز",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            SummaryCard(
+                "برنامه امروز",
+                todayTasks.size.toString(),
+                Modifier.weight(1f)
+            )
+
+            SummaryCard(
+                "انجام شده",
+                completed.toString(),
+                Modifier.weight(1f)
+            )
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp)
+            ) {
                 Text(
-                    "مدیریت شیفت‌های D، E و N در مرحله بعدی پیاده‌سازی می‌شود."
+                    "پیشرفت امروز",
+                    fontWeight = FontWeight.Bold
                 )
-            },
 
-            confirmButton = {
+                Spacer(Modifier.height(12.dp))
 
-                TextButton(
-                    onClick = {
-                        showShiftDialog = false
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                Text("${(progress * 100).toInt()} درصد تکمیل شده")
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+
+        InfoCard(
+            "🕒 وضعیت شیفت کاری",
+            "برای مدیریت شیفت‌ها از منوی کناری وارد بخش شیفت‌ها شو."
+        )
+
+        Spacer(Modifier.height(20.dp))
+
+        Text(
+            "برنامه‌های پیش رو",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(10.dp))
+
+        if (upcomingTasks.isEmpty()) {
+            InfoCard(
+                "📭 برنامه‌ای وجود ندارد",
+                "اولین برنامه خودت را اضافه کن."
+            )
+        } else {
+            upcomingTasks.take(5).forEach { task ->
+                TaskCard(
+                    task = task,
+                    onEdit = { onEdit(task) },
+                    onDelete = { onDelete(task) },
+                    onComplete = { checked ->
+                        onComplete(task, checked)
                     }
-                ) {
-                    Text("متوجه شدم")
+                )
+            }
+        }
+
+        Spacer(Modifier.height(18.dp))
+
+        Button(
+            onClick = onAdd,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(55.dp),
+            shape = RoundedCornerShape(16.dp)
+        ) {
+            Text(
+                "＋ افزودن برنامه جدید",
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Spacer(Modifier.height(25.dp))
+    }
+}
+
+@Composable
+fun TasksPage(
+    tasks: List<Task>,
+    onAdd: () -> Unit,
+    onEdit: (Task) -> Unit,
+    onDelete: (Task) -> Unit,
+    onComplete: (Task, Boolean) -> Unit
+) {
+
+    var filter by remember {
+        mutableStateOf("همه")
+    }
+
+    val filtered = when (filter) {
+        "انجام نشده" -> tasks.filter { !it.completed }
+        "انجام شده" -> tasks.filter { it.completed }
+        else -> tasks
+    }.sortedWith(
+        compareBy<Task> { it.date }
+            .thenBy { it.startTime }
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(18.dp)
+    ) {
+
+        Text(
+            "تمام برنامه‌های ثبت‌شده",
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("همه", "انجام نشده", "انجام شده").forEach {
+                FilterChip(
+                    selected = filter == it,
+                    onClick = { filter = it },
+                    label = { Text(it) }
+                )
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Text("تعداد کل: ${tasks.size}")
+
+        Spacer(Modifier.height(12.dp))
+
+        if (filtered.isEmpty()) {
+            InfoCard(
+                "برنامه‌ای پیدا نشد",
+                "برای شروع یک برنامه جدید اضافه کن."
+            )
+        }
+
+        filtered.forEach { task ->
+            TaskCard(
+                task = task,
+                onEdit = { onEdit(task) },
+                onDelete = { onDelete(task) },
+                onComplete = { checked ->
+                    onComplete(task, checked)
+                }
+            )
+        }
+
+        Spacer(Modifier.height(12.dp))
+
+        Button(
+            onClick = onAdd,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("＋ افزودن برنامه")
+        }
+
+        Spacer(Modifier.height(25.dp))
+    }
+}
+
+@Composable
+fun ProgressPage(
+    tasks: List<Task>,
+    todayTasks: List<Task>,
+    progress: Float
+) {
+
+    val completedAll = tasks.count {
+        it.completed
+    }
+
+    val pendingAll = tasks.size - completedAll
+
+    val totalMinutes = tasks.sumOf {
+        taskDurationMinutes(it.startTime, it.endTime)
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(18.dp)
+    ) {
+
+        Text(
+            "گزارش عملکرد",
+            fontSize = 23.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(18.dp))
+
+        InfoCard(
+            "🎯 پیشرفت امروز",
+            "${(progress * 100).toInt()} درصد"
+        )
+
+        Spacer(Modifier.height(14.dp))
+
+        Card(
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(
+                modifier = Modifier.padding(18.dp)
+            ) {
+                Text(
+                    "درصد پیشرفت امروز",
+                    fontWeight = FontWeight.Bold
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                Text("${todayTasks.count { it.completed }} از ${todayTasks.size} برنامه انجام شده")
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        SummaryCard(
+            "کل برنامه‌ها",
+            tasks.size.toString(),
+            Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        SummaryCard(
+            "برنامه‌های انجام شده",
+            completedAll.toString(),
+            Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        SummaryCard(
+            "برنامه‌های باقی‌مانده",
+            pendingAll.toString(),
+            Modifier.fillMaxWidth()
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        InfoCard(
+            "⌛ مجموع مدت برنامه‌ها",
+            formatTaskDuration(totalMinutes)
+        )
+
+        Spacer(Modifier.height(20.dp))
+
+        Text(
+            "این آمار بر اساس برنامه‌های ثبت‌شده محاسبه می‌شود.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp
+        )
+    }
+}
+
+@Composable
+fun ShiftsPage() {
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(18.dp)
+    ) {
+
+        Text(
+            "مدیریت شیفت‌های کاری",
+            fontSize = 23.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(18.dp))
+
+        InfoCard(
+            "☀️ شیفت D",
+            "صبح: 07:00 تا 14:00"
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        InfoCard(
+            "🌇 شیفت E",
+            "عصر: 14:00 تا 21:00"
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        InfoCard(
+            "🌙 شیفت N",
+            "شب: 21:00 تا 07:00 روز بعد"
+        )
+
+        Spacer(Modifier.height(20.dp))
+
+        InfoCard(
+            "وضعیت فعلی",
+            "هنوز برنامه ماهانه شیفت‌ها ثبت نشده است."
+        )
+
+        Spacer(Modifier.height(18.dp))
+
+        Text(
+            "ثبت و ذخیره تقویم ماهانه شیفت‌ها در مرحله بعدی توسعه انجام می‌شود.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp
+        )
+    }
+}
+
+@Composable
+fun SettingsPage() {
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(18.dp)
+    ) {
+
+        Text(
+            "تنظیمات برنامه",
+            fontSize = 23.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(Modifier.height(18.dp))
+
+        InfoCard(
+            "🎨 ظاهر برنامه",
+            "نسخه فعلی از تم تیره طلایی استفاده می‌کند."
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        InfoCard(
+            "💾 ذخیره اطلاعات",
+            "اطلاعات برنامه‌ها به‌صورت محلی روی گوشی ذخیره می‌شوند."
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        InfoCard(
+            "📱 نسخه برنامه",
+            "Time Master"
+        )
+
+        Spacer(Modifier.height(12.dp))
+
+        Text(
+            "امکانات انتخاب تم، پشتیبان‌گیری و قفل برنامه در مراحل بعدی تکمیل می‌شوند.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp
+        )
+    }
+}
+
+@Composable
+fun TaskCard(
+    task: Task,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onComplete: (Boolean) -> Unit
+) {
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 12.dp),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+
+        Column(
+            modifier = Modifier.padding(16.dp)
+        ) {
+
+            Text(
+                task.title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                textDecoration = if (task.completed) {
+                    TextDecoration.LineThrough
+                } else {
+                    TextDecoration.None
+                }
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            Text("📅 تاریخ: ${task.date}")
+            Text("⏰ ${task.startTime} تا ${task.endTime}")
+
+            Text(
+                "⌛ مدت: ${
+                    formatTaskDuration(
+                        taskDurationMinutes(
+                            task.startTime,
+                            task.endTime
+                        )
+                    )
+                }"
+            )
+
+            Text("⭐ اولویت: ${task.priority}")
+
+            if (task.description.isNotBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text("توضیحات: ${task.description}")
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Checkbox(
+                    checked = task.completed,
+                    onCheckedChange = onComplete
+                )
+
+                Text(
+                    if (task.completed) "انجام شده" else "انجام نشده",
+                    fontSize = 13.sp
+                )
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+
+                OutlinedButton(onClick = onEdit) {
+                    Text("ویرایش")
+                }
+
+                OutlinedButton(onClick = onDelete) {
+                    Text(
+                        "حذف",
+                        color = MaterialTheme.colorScheme.error
+                    )
                 }
             }
-        )
+        }
+    }
+}
+
+@Composable
+fun InfoCard(
+    title: String,
+    description: String
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(18.dp)
+        ) {
+            Text(
+                title,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            Text(
+                description,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+@Composable
+fun SummaryCard(
+    title: String,
+    value: String,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier,
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp)
+        ) {
+            Text(
+                value,
+                fontSize = 26.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            Spacer(Modifier.height(6.dp))
+
+            Text(title, fontSize = 13.sp)
+        }
     }
 }
 
@@ -861,16 +1157,16 @@ fun TaskEditorDialog(
 
         title = {
             Text(
-                if (initialTask == null)
+                if (initialTask == null) {
                     "افزودن برنامه جدید"
-                else
-                    "ویرایش برنامه",
+                } else {
+                    "ویرایش برنامه"
+                },
                 fontWeight = FontWeight.Bold
             )
         },
 
         text = {
-
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -895,11 +1191,9 @@ fun TaskEditorDialog(
 
                 OutlinedButton(
                     onClick = {
-
                         DatePickerDialog(
                             context,
                             { _, year, month, day ->
-
                                 date = String.format(
                                     java.util.Locale.US,
                                     "%04d/%02d/%02d",
@@ -922,19 +1216,14 @@ fun TaskEditorDialog(
 
                 OutlinedButton(
                     onClick = {
-
                         val parts = startTime.split(":")
 
-                        val hour =
-                            parts.getOrNull(0)?.toIntOrNull() ?: 9
-
-                        val minute =
-                            parts.getOrNull(1)?.toIntOrNull() ?: 0
+                        val hour = parts.getOrNull(0)?.toIntOrNull() ?: 9
+                        val minute = parts.getOrNull(1)?.toIntOrNull() ?: 0
 
                         TimePickerDialog(
                             context,
                             { _, h, m ->
-
                                 startTime = String.format(
                                     java.util.Locale.US,
                                     "%02d:%02d",
@@ -956,19 +1245,14 @@ fun TaskEditorDialog(
 
                 OutlinedButton(
                     onClick = {
-
                         val parts = endTime.split(":")
 
-                        val hour =
-                            parts.getOrNull(0)?.toIntOrNull() ?: 10
-
-                        val minute =
-                            parts.getOrNull(1)?.toIntOrNull() ?: 0
+                        val hour = parts.getOrNull(0)?.toIntOrNull() ?: 10
+                        val minute = parts.getOrNull(1)?.toIntOrNull() ?: 0
 
                         TimePickerDialog(
                             context,
                             { _, h, m ->
-
                                 endTime = String.format(
                                     java.util.Locale.US,
                                     "%02d:%02d",
@@ -988,19 +1272,16 @@ fun TaskEditorDialog(
 
                 Spacer(Modifier.height(8.dp))
 
-                // Preview duration
-
                 val duration = taskDurationMinutes(
                     startTime,
                     endTime
                 )
 
                 if (duration > 0) {
-
                     Text(
-                        text = "مدت فعالیت: ${formatTaskDuration(duration)}",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.primary
+                        "مدت فعالیت: ${formatTaskDuration(duration)}",
+                        color = MaterialTheme.colorScheme.primary,
+                        fontSize = 13.sp
                     )
                 }
 
@@ -1012,12 +1293,9 @@ fun TaskEditorDialog(
                 )
 
                 Row(
-                    horizontalArrangement =
-                        Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-
                     listOf("کم", "متوسط", "زیاد").forEach { level ->
-
                         FilterChip(
                             selected = priority == level,
                             onClick = {
@@ -1046,7 +1324,6 @@ fun TaskEditorDialog(
                 )
 
                 if (showError) {
-
                     Spacer(Modifier.height(8.dp))
 
                     Text(
@@ -1058,20 +1335,14 @@ fun TaskEditorDialog(
         },
 
         confirmButton = {
-
             TextButton(
                 onClick = {
-
-                    val validDuration = taskDurationMinutes(
+                    val duration = taskDurationMinutes(
                         startTime,
                         endTime
                     )
 
-                    if (
-                        title.isNotBlank() &&
-                        validDuration > 0
-                    ) {
-
+                    if (title.isNotBlank() && duration > 0) {
                         onSave(
                             Task(
                                 title = title.trim(),
@@ -1085,25 +1356,22 @@ fun TaskEditorDialog(
                                 completed = initialTask?.completed ?: false
                             )
                         )
-
                     } else {
-
                         showError = true
                     }
                 }
             ) {
-
                 Text(
-                    if (initialTask == null)
+                    if (initialTask == null) {
                         "ذخیره برنامه"
-                    else
+                    } else {
                         "ذخیره تغییرات"
+                    }
                 )
             }
         },
 
         dismissButton = {
-
             TextButton(onClick = onDismiss) {
                 Text("انصراف")
             }

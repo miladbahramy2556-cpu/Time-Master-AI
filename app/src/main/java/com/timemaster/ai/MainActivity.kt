@@ -588,6 +588,15 @@ private fun shiftHours(code: String): String {
     }
 }
 
+private fun shiftDurationMinutes(code: String): Int {
+    return when (code) {
+        "D" -> 7 * 60
+        "E" -> 7 * 60
+        "N" -> 10 * 60 + 30
+        else -> 0
+    }
+}
+
 // --------------------------------------------------
 // MAIN ACTIVITY
 // --------------------------------------------------

@@ -1,5 +1,6 @@
 package com.timemaster.ai
 
+import androidx.compose.ui.graphics.Color
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
 import android.content.Context
@@ -24,6 +25,24 @@ import org.json.JSONObject
 import java.util.Calendar
 import java.util.UUID
 
+private val TimeMasterGoldScheme = darkColorScheme(
+    primary = Color(0xFFD4AF37),
+    onPrimary = Color(0xFF111111),
+
+    secondary = Color(0xFFFFD700),
+    onSecondary = Color(0xFF111111),
+
+    background = Color(0xFF101010),
+    onBackground = Color(0xFFF5F5F5),
+
+    surface = Color(0xFF1C1C1C),
+    onSurface = Color(0xFFF5F5F5),
+
+    surfaceVariant = Color(0xFF292929),
+    onSurfaceVariant = Color(0xFFBDBDBD),
+
+    error = Color(0xFFFF5252)
+)
 data class Task(
     val title: String,
     val date: String,
@@ -42,9 +61,11 @@ class MainActivity : ComponentActivity() {
             CompositionLocalProvider(
                 LocalLayoutDirection provides LayoutDirection.Rtl
             ) {
-                MaterialTheme {
-                    TimeMasterHome()
-                }
+        MaterialTheme(
+    colorScheme = TimeMasterGoldScheme
+) {
+    TimeMasterHome()
+        }
             }
         }
     }

@@ -127,9 +127,7 @@ private fun saveAppearance(
 // --------------------------------------------------
 
 private enum class MasterButtonStyle {
-    PRIMARY,
-    SECONDARY,
-    DANGER
+    PRIMARY, SECONDARY, DANGER
 }
 
 @Composable
@@ -142,35 +140,24 @@ private fun MasterButton(
 ) {
     val colors = MaterialTheme.colorScheme
     val motionEnabled = LocalMotionEnabled.current
-
-    val interactionSource = remember {
-        MutableInteractionSource()
-    }
-
+    val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
 
     val scale by animateFloatAsState(
         targetValue = if (motionEnabled && pressed) 0.96f else 1f,
-        animationSpec = tween(
-            durationMillis = if (motionEnabled) 120 else 0
-        ),
+        animationSpec = tween(if (motionEnabled) 120 else 0),
         label = "buttonScale"
     )
 
     val shape = RoundedCornerShape(16.dp)
 
     val gradient = when (style) {
-        MasterButtonStyle.PRIMARY -> Brush.horizontalGradient(
-            listOf(colors.primary, colors.secondary)
-        )
-
-        MasterButtonStyle.SECONDARY -> Brush.horizontalGradient(
-            listOf(colors.surfaceVariant, colors.surface)
-        )
-
-        MasterButtonStyle.DANGER -> Brush.horizontalGradient(
-            listOf(colors.error, colors.error.copy(alpha = 0.75f))
-        )
+        MasterButtonStyle.PRIMARY ->
+            Brush.horizontalGradient(listOf(colors.primary, colors.secondary))
+        MasterButtonStyle.SECONDARY ->
+            Brush.horizontalGradient(listOf(colors.surfaceVariant, colors.surface))
+        MasterButtonStyle.DANGER ->
+            Brush.horizontalGradient(listOf(colors.error, colors.error.copy(alpha = 0.75f)))
     }
 
     val textColor = when (style) {
@@ -186,12 +173,9 @@ private fun MasterButton(
                 scaleX = scale
                 scaleY = scale
             }
-            .shadow(
-                elevation = if (enabled && !pressed) 5.dp else 1.dp,
-                shape = shape
-            )
+            .shadow(if (enabled && !pressed) 5.dp else 1.dp, shape)
             .clip(shape)
-            .background(brush = gradient, shape = shape)
+            .background(gradient, shape)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
@@ -202,10 +186,8 @@ private fun MasterButton(
         contentAlignment = Alignment.Center
     ) {
         Text(
-            text = text,
-            color = textColor.copy(
-                alpha = if (enabled) 1f else 0.5f
-            ),
+            text,
+            color = textColor.copy(alpha = if (enabled) 1f else 0.5f),
             fontSize = 14.sp,
             fontWeight = FontWeight.Bold
         )
@@ -231,21 +213,14 @@ data class Task(
 // DATE AND TIME
 // --------------------------------------------------
 
-fun taskDurationMinutes(
-    startTime: String,
-    endTime: String
-): Int {
+fun taskDurationMinutes(startTime: String, endTime: String): Int {
     return try {
         val start = startTime.split(":")
         val end = endTime.split(":")
-
         val s = start[0].toInt() * 60 + start[1].toInt()
         val e = end[0].toInt() * 60 + end[1].toInt()
 
-        if (s !in 0 until 1440 || e !in 0 until 1440) {
-            return 0
-        }
-
+        if (s !in 0 until 1440 || e !in 0 until 1440) return 0
         (e - s + 1440) % 1440
     } catch (_: Exception) {
         0
@@ -255,7 +230,6 @@ fun taskDurationMinutes(
 fun formatTaskDuration(minutes: Int): String {
     val h = minutes / 60
     val m = minutes % 60
-
     return when {
         h > 0 && m > 0 -> "$h ساعت و $m دقیقه"
         h > 0 -> "$h ساعت"
@@ -265,7 +239,6 @@ fun formatTaskDuration(minutes: Int): String {
 
 fun currentDate(): String {
     val c = Calendar.getInstance()
-
     return String.format(
         Locale.US,
         "%04d/%02d/%02d",
@@ -275,19 +248,26 @@ fun currentDate(): String {
     )
 }
 
-// --------------------------------------------------
-// PERSIAN DATE AND DIGITS
-// --------------------------------------------------
+private fun dateKey(calendar: Calendar): String {
+    return String.format(
+        Locale.US,
+        "%04d/%02d/%02d",
+        calendar.get(Calendar.YEAR),
+        calendar.get(Calendar.MONTH) + 1,
+        calendar.get(Calendar.DAY_OF_MONTH)
+    )
+}
+
+private fun previousDateKey(): String {
+    return Calendar.getInstance().apply {
+        add(Calendar.DAY_OF_MONTH, -1)
+    }.let { dateKey(it) }
+}
 
 private fun toPersianDigits(value: String): String {
     val digits = "۰۱۲۳۴۵۶۷۸۹"
-
     return value.map {
-        if (it in '0'..'9') {
-            digits[it - '0']
-        } else {
-            it
-        }
+        if (it in '0'..'9') digits[it - '0'] else it
     }.joinToString("")
 }
 
@@ -313,7 +293,6 @@ private fun jalaliDate(calendar: Calendar): String {
 
     var jy = -1595 + 33 * (days / 12053)
     days %= 12053
-
     jy += 4 * (days / 1461)
     days %= 1461
 
@@ -333,11 +312,192 @@ private fun jalaliDate(calendar: Calendar): String {
         jd = 1 + (days - 186) % 30
     }
 
-    return String.format(
-        Locale.US,
-        "%04d/%02d/%02d",
-        jy, jm, jd
+    return String.format(Locale.US, "%04d/%02d/%02d", jy, jm, jd)
+}
+
+// --------------------------------------------------
+// SHIFT SYSTEM
+// --------------------------------------------------
+
+private fun shiftName(code: String): String = when (code) {
+    "D" -> "شیفت صبح"
+    "E" -> "شیفت عصر"
+    "N" -> "شیفت شب"
+    "OFF" -> "استراحت"
+    else -> "بدون شیفت"
+}
+
+private fun shiftHours(code: String): String = when (code) {
+    "D" -> "07:00 تا 14:00"
+    "E" -> "14:00 تا 21:00"
+    "N" -> "21:00 تا 07:30 روز بعد"
+    "OFF" -> "روز استراحت"
+    else -> ""
+}
+
+private fun shiftDurationMinutes(code: String): Int = when (code) {
+    "D", "E" -> 7 * 60
+    "N" -> 10 * 60 + 30
+    else -> 0
+}
+
+private data class ShiftStatus(
+    val code: String,
+    val title: String,
+    val hours: String,
+    val message: String,
+    val active: Boolean,
+    val remainingMinutes: Int,
+    val isPreviousNight: Boolean = false
+)
+
+private fun getShiftStatus(
+    shifts: Map<String, String>,
+    now: Calendar
+): ShiftStatus {
+    val today = dateKey(now)
+    val yesterday = Calendar.getInstance().apply {
+        timeInMillis = now.timeInMillis
+        add(Calendar.DAY_OF_MONTH, -1)
+    }.let { dateKey(it) }
+
+    val minute = now.get(Calendar.HOUR_OF_DAY) * 60 +
+        now.get(Calendar.MINUTE)
+
+    val todayCode = shifts[today]
+    val yesterdayCode = shifts[yesterday]
+
+    // شیفت شب روز قبل تا ساعت 07:30 ادامه دارد.
+    if (yesterdayCode == "N" && minute < 450) {
+        return ShiftStatus(
+            "N",
+            "🌙 شیفت شب",
+            shiftHours("N"),
+            "در حال انجام شیفت شب روز قبل هستی.",
+            true,
+            450 - minute,
+            true
+        )
+    }
+
+    val activeCode = when {
+        todayCode == "D" && minute in 420 until 840 -> "D"
+        todayCode == "E" && minute in 840 until 1260 -> "E"
+        todayCode == "N" && minute >= 1260 -> "N"
+        else -> null
+    }
+
+    if (activeCode != null) {
+        val end = when (activeCode) {
+            "D" -> 840
+            "E" -> 1260
+            else -> 1890
+        }
+        val remaining = if (end >= 1440) end - minute else end - minute
+
+        return ShiftStatus(
+            activeCode,
+            "در حال انجام ${shiftName(activeCode)}",
+            shiftHours(activeCode),
+            "زمان باقی‌مانده تا پایان: ${formatTaskDuration(remaining)}",
+            true,
+            remaining
+        )
+    }
+
+    if (todayCode == "OFF") {
+        return ShiftStatus(
+            "OFF",
+            "🏖️ روز استراحت",
+            shiftHours("OFF"),
+            "امروز روز استراحت توست. برای کارهای شخصی زمان آزاد داری.",
+            false,
+            0
+        )
+    }
+
+    val next = when {
+        todayCode == "D" && minute < 420 -> "D"
+        todayCode == "E" && minute < 840 -> "E"
+        todayCode == "N" && minute < 1260 -> "N"
+        else -> null
+    }
+
+    if (next != null) {
+        val start = when (next) {
+            "D" -> 420
+            "E" -> 840
+            else -> 1260
+        }
+
+        return ShiftStatus(
+            next,
+            "⏳ ${shiftName(next)} در پیش است",
+            shiftHours(next),
+            "زمان باقی‌مانده تا شروع: ${formatTaskDuration(start - minute)}",
+            false,
+            start - minute
+        )
+    }
+
+    return ShiftStatus(
+        "",
+        "شیفتی برای امروز ثبت نشده",
+        "",
+        "برای مشاهده وضعیت دقیق، شیفت امروز را در تقویم ثبت کن.",
+        false,
+        0
     )
+}
+
+// بازه کاری شیفت برای بررسی تداخل برنامه‌ها
+private fun taskOverlapsShift(
+    task: Task,
+    shiftCode: String,
+    isPreviousNight: Boolean
+): Boolean {
+    if (shiftCode.isBlank() || shiftCode == "OFF") return false
+
+    val taskStart = task.startTime.split(":").let {
+        (it.getOrNull(0)?.toIntOrNull() ?: 0) * 60 +
+            (it.getOrNull(1)?.toIntOrNull() ?: 0)
+    }
+
+    val taskDuration = taskDurationMinutes(task.startTime, task.endTime)
+    if (taskDuration <= 0) return false
+    val taskEnd = taskStart + taskDuration
+
+    val shiftStart: Int
+    val shiftEnd: Int
+
+    when {
+        isPreviousNight -> {
+            shiftStart = 0
+            shiftEnd = 450
+        }
+        shiftCode == "D" -> {
+            shiftStart = 420
+            shiftEnd = 840
+        }
+        shiftCode == "E" -> {
+            shiftStart = 840
+            shiftEnd = 1260
+        }
+        shiftCode == "N" -> {
+            shiftStart = 1260
+            shiftEnd = 1890
+        }
+        else -> return false
+    }
+
+    val ranges = listOf(
+        taskStart to taskEnd,
+        (taskStart + 1440) to (taskEnd + 1440)
+    )
+
+    return ranges.any { (start, end) ->
+        start < shiftEnd && end > shiftStart
+    }
 }
 
 // --------------------------------------------------
@@ -346,9 +506,7 @@ private fun jalaliDate(calendar: Calendar): String {
 
 @Composable
 fun DigitalClockCard() {
-    var now by remember {
-        mutableStateOf(Calendar.getInstance())
-    }
+    var now by remember { mutableStateOf(Calendar.getInstance()) }
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -366,33 +524,18 @@ fun DigitalClockCard() {
     )
 
     val weekdays = listOf(
-        "",
-        "یکشنبه",
-        "دوشنبه",
-        "سه‌شنبه",
-        "چهارشنبه",
-        "پنجشنبه",
-        "جمعه",
-        "شنبه"
+        "", "یکشنبه", "دوشنبه", "سه‌شنبه",
+        "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"
     )
 
-    val weekday = weekdays[now.get(Calendar.DAY_OF_WEEK)]
-    val date = jalaliDate(now)
     val colors = MaterialTheme.colorScheme
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = colors.surface
-        ),
-        border = BorderStroke(
-            1.dp,
-            colors.primary.copy(alpha = 0.35f)
-        ),
-        elevation = CardDefaults.cardElevation(
-            defaultElevation = 5.dp
-        )
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
     ) {
         Box(
             modifier = Modifier
@@ -409,9 +552,7 @@ fun DigitalClockCard() {
                 .padding(vertical = 24.dp, horizontal = 16.dp),
             contentAlignment = Alignment.Center
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text(
                     "TIME MASTER",
                     fontSize = 12.sp,
@@ -433,16 +574,15 @@ fun DigitalClockCard() {
                 Spacer(Modifier.height(12.dp))
 
                 Text(
-                    weekday,
+                    weekdays[now.get(Calendar.DAY_OF_WEEK)],
                     fontSize = 17.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = colors.onSurface
+                    fontWeight = FontWeight.Bold
                 )
 
                 Spacer(Modifier.height(5.dp))
 
                 Text(
-                    toPersianDigits(date),
+                    toPersianDigits(jalaliDate(now)),
                     fontSize = 15.sp,
                     color = colors.onSurfaceVariant
                 )
@@ -456,20 +596,14 @@ fun DigitalClockCard() {
 // --------------------------------------------------
 
 fun loadTasks(context: Context): List<Task> {
-    val prefs = context.getSharedPreferences(
-        "TimeMasterData",
-        Context.MODE_PRIVATE
-    )
-
+    val prefs = context.getSharedPreferences("TimeMasterData", Context.MODE_PRIVATE)
     val json = prefs.getString("tasks", "[]") ?: "[]"
     val result = mutableListOf<Task>()
 
     try {
         val array = JSONArray(json)
-
         for (i in 0 until array.length()) {
             val item = array.getJSONObject(i)
-
             result.add(
                 Task(
                     title = item.getString("title"),
@@ -497,7 +631,6 @@ fun saveTasks(context: Context, tasks: List<Task>) {
 
     tasks.forEach { task ->
         val item = JSONObject()
-
         item.put("id", task.id)
         item.put("title", task.title)
         item.put("date", task.date)
@@ -506,28 +639,21 @@ fun saveTasks(context: Context, tasks: List<Task>) {
         item.put("priority", task.priority)
         item.put("description", task.description)
         item.put("completed", task.completed)
-
         array.put(item)
     }
 
-    context.getSharedPreferences(
-        "TimeMasterData",
-        Context.MODE_PRIVATE
-    ).edit()
+    context.getSharedPreferences("TimeMasterData", Context.MODE_PRIVATE)
+        .edit()
         .putString("tasks", array.toString())
         .apply()
 }
 
 // --------------------------------------------------
-// WORK SHIFT STORAGE
+// SHIFT STORAGE
 // --------------------------------------------------
 
 fun loadShifts(context: Context): Map<String, String> {
-    val prefs = context.getSharedPreferences(
-        "TimeMasterData",
-        Context.MODE_PRIVATE
-    )
-
+    val prefs = context.getSharedPreferences("TimeMasterData", Context.MODE_PRIVATE)
     val json = prefs.getString("shifts", "{}") ?: "{}"
     val result = mutableMapOf<String, String>()
 
@@ -538,7 +664,6 @@ fun loadShifts(context: Context): Map<String, String> {
         while (keys.hasNext()) {
             val key = keys.next()
             val value = obj.optString(key)
-
             if (value in listOf("D", "E", "N", "OFF")) {
                 result[key] = value
             }
@@ -550,51 +675,14 @@ fun loadShifts(context: Context): Map<String, String> {
     return result
 }
 
-fun saveShifts(
-    context: Context,
-    shifts: Map<String, String>
-) {
+fun saveShifts(context: Context, shifts: Map<String, String>) {
     val json = JSONObject()
+    shifts.forEach { (date, code) -> json.put(date, code) }
 
-    shifts.forEach { (date, code) ->
-        json.put(date, code)
-    }
-
-    context.getSharedPreferences(
-        "TimeMasterData",
-        Context.MODE_PRIVATE
-    ).edit()
+    context.getSharedPreferences("TimeMasterData", Context.MODE_PRIVATE)
+        .edit()
         .putString("shifts", json.toString())
         .apply()
-}
-
-private fun shiftName(code: String): String {
-    return when (code) {
-        "D" -> "شیفت صبح"
-        "E" -> "شیفت عصر"
-        "N" -> "شیفت شب"
-        "OFF" -> "استراحت"
-        else -> "بدون شیفت"
-    }
-}
-
-private fun shiftHours(code: String): String {
-    return when (code) {
-        "D" -> "07:00 تا 14:00"
-        "E" -> "14:00 تا 21:00"
-        "N" -> "21:00 تا 07:30 روز بعد"
-        "OFF" -> "روز استراحت"
-        else -> ""
-    }
-}
-
-private fun shiftDurationMinutes(code: String): Int {
-    return when (code) {
-        "D" -> 7 * 60
-        "E" -> 7 * 60
-        "N" -> 10 * 60 + 30
-        else -> 0
-    }
 }
 
 // --------------------------------------------------
@@ -602,7 +690,6 @@ private fun shiftDurationMinutes(code: String): Int {
 // --------------------------------------------------
 
 class MainActivity : ComponentActivity() {
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -621,31 +708,21 @@ fun TimeMasterApp() {
     val context = LocalContext.current
 
     val appearancePrefs = remember {
-        context.getSharedPreferences(
-            "TimeMasterAppearance",
-            Context.MODE_PRIVATE
-        )
+        context.getSharedPreferences("TimeMasterAppearance", Context.MODE_PRIVATE)
     }
 
     var themeId by remember {
         mutableIntStateOf(
-            appearancePrefs.getInt("theme_id", THEME_GOLD)
-                .coerceIn(0, 3)
+            appearancePrefs.getInt("theme_id", THEME_GOLD).coerceIn(0, 3)
         )
     }
 
     var animations by remember {
-        mutableStateOf(
-            appearancePrefs.getBoolean("animations", true)
-        )
+        mutableStateOf(appearancePrefs.getBoolean("animations", true))
     }
 
-    MaterialTheme(
-        colorScheme = getThemeScheme(themeId)
-    ) {
-        CompositionLocalProvider(
-            LocalMotionEnabled provides animations
-        ) {
+    MaterialTheme(colorScheme = getThemeScheme(themeId)) {
+        CompositionLocalProvider(LocalMotionEnabled provides animations) {
             TimeMasterHome(
                 themeId = themeId,
                 animations = animations,
@@ -676,57 +753,26 @@ fun TimeMasterHome(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
-    var tasks by remember {
-        mutableStateOf(loadTasks(context))
-    }
+    var tasks by remember { mutableStateOf(loadTasks(context)) }
+    var shifts by remember { mutableStateOf(loadShifts(context)) }
 
-    // SHIFT STATE
-    var shifts by remember {
-        mutableStateOf(loadShifts(context))
-    }
+    var selectedPage by remember { mutableStateOf("dashboard") }
+    var showEditor by remember { mutableStateOf(false) }
+    var editingTask by remember { mutableStateOf<Task?>(null) }
+    var taskToDelete by remember { mutableStateOf<Task?>(null) }
 
-    var selectedPage by remember {
-        mutableStateOf("dashboard")
-    }
-
-    var showEditor by remember {
-        mutableStateOf(false)
-    }
-
-    var editingTask by remember {
-        mutableStateOf<Task?>(null)
-    }
-
-    var taskToDelete by remember {
-        mutableStateOf<Task?>(null)
-    }
-
-    val drawerState = rememberDrawerState(
-        initialValue = DrawerValue.Closed
-    )
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
 
     val today = currentDate()
+    val todayTasks = tasks.filter { it.date == today }
 
-    val todayTasks = tasks.filter {
-        it.date == today
-    }
-
-    val completed = todayTasks.count {
-        it.completed
-    }
-
-    val progress = if (todayTasks.isEmpty()) {
-        0f
-    } else {
-        completed.toFloat() / todayTasks.size
-    }
+    val completed = todayTasks.count { it.completed }
+    val progress = if (todayTasks.isEmpty()) 0f
+        else completed.toFloat() / todayTasks.size
 
     val upcomingTasks = tasks
         .filter { it.date >= today }
-        .sortedWith(
-            compareBy<Task> { it.date }
-                .thenBy { it.startTime }
-        )
+        .sortedWith(compareBy<Task> { it.date }.thenBy { it.startTime })
 
     val pageTitle = when (selectedPage) {
         "dashboard" -> "داشبورد امروز"
@@ -757,11 +803,7 @@ fun TimeMasterHome(
 
                 Text(
                     "مدیریت زمان و زندگی",
-                    modifier = Modifier.padding(
-                        start = 20.dp,
-                        end = 20.dp,
-                        bottom = 20.dp
-                    ),
+                    modifier = Modifier.padding(start = 20.dp, end = 20.dp, bottom = 20.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
@@ -801,7 +843,7 @@ fun TimeMasterHome(
                 HorizontalDivider()
 
                 Text(
-                    "Time Master | نسخه جدید",
+                    "Time Master | نسخه ارتقایافته",
                     modifier = Modifier.padding(20.dp),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     fontSize = 12.sp
@@ -824,9 +866,7 @@ fun TimeMasterHome(
                     ) {
                         MasterButton(
                             text = "☰",
-                            onClick = {
-                                scope.launch { drawerState.open() }
-                            },
+                            onClick = { scope.launch { drawerState.open() } },
                             modifier = Modifier.width(54.dp),
                             style = MasterButtonStyle.SECONDARY
                         )
@@ -853,6 +893,7 @@ fun TimeMasterHome(
                         todayTasks = todayTasks,
                         upcomingTasks = upcomingTasks,
                         progress = progress,
+                        shifts = shifts,
                         onAdd = {
                             editingTask = null
                             showEditor = true
@@ -864,9 +905,7 @@ fun TimeMasterHome(
                         onDelete = { taskToDelete = it },
                         onComplete = { task, checked ->
                             val updated = tasks.map {
-                                if (it.id == task.id) {
-                                    it.copy(completed = checked)
-                                } else it
+                                if (it.id == task.id) it.copy(completed = checked) else it
                             }
                             tasks = updated
                             saveTasks(context, updated)
@@ -886,9 +925,7 @@ fun TimeMasterHome(
                         onDelete = { taskToDelete = it },
                         onComplete = { task, checked ->
                             val updated = tasks.map {
-                                if (it.id == task.id) {
-                                    it.copy(completed = checked)
-                                } else it
+                                if (it.id == task.id) it.copy(completed = checked) else it
                             }
                             tasks = updated
                             saveTasks(context, updated)
@@ -898,7 +935,8 @@ fun TimeMasterHome(
                     "progress" -> ProgressPage(
                         tasks = tasks,
                         todayTasks = todayTasks,
-                        progress = progress
+                        progress = progress,
+                        shifts = shifts
                     )
 
                     "shifts" -> ShiftsPage(
@@ -909,11 +947,9 @@ fun TimeMasterHome(
                         }
                     )
 
-                    "settings" -> SettingsPage(
-                        onAppearanceClick = {
-                            selectedPage = "appearance"
-                        }
-                    )
+                    "settings" -> SettingsPage {
+                        selectedPage = "appearance"
+                    }
 
                     "appearance" -> AppearancePage(
                         themeId = themeId,
@@ -939,9 +975,7 @@ fun TimeMasterHome(
                 } else {
                     tasks.map { old ->
                         if (old.id == updatedTask.id) {
-                            updatedTask.copy(
-                                completed = old.completed
-                            )
+                            updatedTask.copy(completed = old.completed)
                         } else old
                     }
                 }
@@ -955,24 +989,17 @@ fun TimeMasterHome(
     }
 
     val deleting = taskToDelete
-
     if (deleting != null) {
         AlertDialog(
-            onDismissRequest = {
-                taskToDelete = null
-            },
+            onDismissRequest = { taskToDelete = null },
             title = { Text("حذف برنامه") },
-            text = {
-                Text("آیا برنامه «${deleting.title}» حذف شود؟")
-            },
+            text = { Text("آیا برنامه «${deleting.title}» حذف شود؟") },
             confirmButton = {
                 MasterButton(
                     text = "حذف",
                     style = MasterButtonStyle.DANGER,
                     onClick = {
-                        val updated = tasks.filterNot {
-                            it.id == deleting.id
-                        }
+                        val updated = tasks.filterNot { it.id == deleting.id }
                         tasks = updated
                         saveTasks(context, updated)
                         taskToDelete = null
@@ -995,21 +1022,12 @@ fun TimeMasterHome(
 // --------------------------------------------------
 
 @Composable
-fun DrawerItem(
-    title: String,
-    selected: Boolean,
-    onClick: () -> Unit
-) {
+fun DrawerItem(title: String, selected: Boolean, onClick: () -> Unit) {
     NavigationDrawerItem(
-        label = {
-            Text(title, fontSize = 15.sp)
-        },
+        label = { Text(title, fontSize = 15.sp) },
         selected = selected,
         onClick = onClick,
-        modifier = Modifier.padding(
-            horizontal = 12.dp,
-            vertical = 4.dp
-        ),
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
         shape = RoundedCornerShape(14.dp)
     )
 }
@@ -1045,27 +1063,11 @@ fun AppearancePage(
             .verticalScroll(rememberScrollState())
             .padding(18.dp)
     ) {
-        Text(
-            "شخصی‌سازی ظاهر",
-            fontSize = 23.sp,
-            fontWeight = FontWeight.Bold
-        )
-
+        Text("شخصی‌سازی ظاهر", fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-
-        Text(
-            "تم مورد علاقه خودت را انتخاب کن.",
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
+        Text("تم مورد علاقه خودت را انتخاب کن.", color = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.height(20.dp))
-
-        Text(
-            "تم‌های آماده",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
-
+        Text("تم‌های آماده", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
 
         themeNames.forEachIndexed { index, name ->
@@ -1073,44 +1075,23 @@ fun AppearancePage(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(bottom = 12.dp)
-                    .clickable {
-                        onThemeChange(index)
-                    },
+                    .clickable { onThemeChange(index) },
                 shape = RoundedCornerShape(16.dp),
-                border = if (themeId == index) {
-                    BorderStroke(
-                        2.dp,
-                        MaterialTheme.colorScheme.primary
-                    )
-                } else null,
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
+                border = if (themeId == index) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null
             ) {
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp),
+                    modifier = Modifier.fillMaxWidth().padding(16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Text(
-                            name,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 17.sp
-                        )
-
+                    Column(Modifier.weight(1f)) {
+                        Text(name, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                         Spacer(Modifier.height(5.dp))
-
                         Text(
                             themeDescriptions[index],
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 12.sp
                         )
                     }
-
                     RadioButton(
                         selected = themeId == index,
                         onClick = { onThemeChange(index) }
@@ -1122,55 +1103,79 @@ fun AppearancePage(
         Spacer(Modifier.height(14.dp))
         HorizontalDivider()
         Spacer(Modifier.height(16.dp))
-
-        Text(
-            "تنظیمات انیمیشن",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
-
+        Text("تنظیمات انیمیشن", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp)
-        ) {
+        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(16.dp),
+                modifier = Modifier.fillMaxWidth().padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        "انیمیشن‌های ظریف",
-                        fontWeight = FontWeight.Bold
-                    )
-
+                Column(Modifier.weight(1f)) {
+                    Text("انیمیشن‌های ظریف", fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(5.dp))
-
                     Text(
                         "فعال یا غیرفعال کردن جلوه‌های حرکتی برنامه",
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 12.sp
                     )
                 }
-
-                Switch(
-                    checked = animations,
-                    onCheckedChange = onAnimationChange
-                )
+                Switch(checked = animations, onCheckedChange = onAnimationChange)
             }
         }
 
         Spacer(Modifier.height(18.dp))
-
         InfoCard(
             "ذخیره تنظیمات",
             "انتخاب تم و وضعیت انیمیشن به‌صورت خودکار روی گوشی ذخیره می‌شود."
         )
+    }
+}
+
+// --------------------------------------------------
+// SHIFT STATUS CARD
+// --------------------------------------------------
+
+@Composable
+private fun ShiftStatusCard(status: ShiftStatus) {
+    val colors = MaterialTheme.colorScheme
+
+    val background = when (status.code) {
+        "D" -> Color(0xFFB88B24)
+        "E" -> Color(0xFF3678C8)
+        "N" -> Color(0xFF7852B5)
+        "OFF" -> Color(0xFF398B69)
+        else -> colors.surfaceVariant
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = colors.surface),
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(background.copy(alpha = 0.18f), colors.surface)
+                    )
+                )
+                .padding(18.dp)
+        ) {
+            Text("🕒 وضعیت شیفت کاری", fontSize = 17.sp, fontWeight = FontWeight.Bold)
+            Spacer(Modifier.height(10.dp))
+            Text(status.title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold, color = colors.primary)
+
+            if (status.hours.isNotBlank()) {
+                Spacer(Modifier.height(5.dp))
+                Text(status.hours, fontWeight = FontWeight.Bold)
+            }
+
+            Spacer(Modifier.height(8.dp))
+            Text(status.message, color = colors.onSurfaceVariant, fontSize = 13.sp)
+        }
     }
 }
 
@@ -1184,12 +1189,40 @@ fun DashboardPage(
     todayTasks: List<Task>,
     upcomingTasks: List<Task>,
     progress: Float,
+    shifts: Map<String, String>,
     onAdd: () -> Unit,
     onEdit: (Task) -> Unit,
     onDelete: (Task) -> Unit,
     onComplete: (Task, Boolean) -> Unit
 ) {
+    var now by remember { mutableStateOf(Calendar.getInstance()) }
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = Calendar.getInstance()
+            delay(60_000L)
+        }
+    }
+
+    val shiftStatus = getShiftStatus(shifts, now)
     val completed = todayTasks.count { it.completed }
+    val pending = todayTasks.count { !it.completed }
+
+    val conflictingTasks = todayTasks.filter {
+        !it.completed && taskOverlapsShift(
+            it,
+            shiftStatus.code,
+            shiftStatus.isPreviousNight
+        )
+    }
+
+    val freeTasks = todayTasks.filter {
+        !it.completed && !taskOverlapsShift(
+            it,
+            shiftStatus.code,
+            shiftStatus.isPreviousNight
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -1197,12 +1230,7 @@ fun DashboardPage(
             .verticalScroll(rememberScrollState())
             .padding(18.dp)
     ) {
-        Text(
-            "سلام! خوش آمدی 👋",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.Bold
-        )
-
+        Text("سلام! خوش آمدی 👋", fontSize = 24.sp, fontWeight = FontWeight.Bold)
         Text(
             "Time Master",
             fontSize = 27.sp,
@@ -1211,111 +1239,95 @@ fun DashboardPage(
         )
 
         Spacer(Modifier.height(18.dp))
-
         DigitalClockCard()
-
         Spacer(Modifier.height(16.dp))
 
-        InfoCard("📅 امروز", today)
+        InfoCard("📅 امروز", toPersianDigits(today))
+        Spacer(Modifier.height(14.dp))
 
-        Spacer(Modifier.height(16.dp))
+        ShiftStatusCard(shiftStatus)
+        Spacer(Modifier.height(18.dp))
 
-        Text(
-            "داشبورد امروز",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
-        )
-
+        Text("خلاصه امروز", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            SummaryCard(
-                "برنامه امروز",
-                todayTasks.size.toString(),
-                Modifier.weight(1f)
-            )
-
-            SummaryCard(
-                "انجام شده",
-                completed.toString(),
-                Modifier.weight(1f)
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            SummaryCard("برنامه‌ها", todayTasks.size.toString(), Modifier.weight(1f))
+            SummaryCard("انجام شده", completed.toString(), Modifier.weight(1f))
+            SummaryCard("باقی‌مانده", pending.toString(), Modifier.weight(1f))
         }
 
         Spacer(Modifier.height(16.dp))
 
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp)
-            ) {
-                Text(
-                    "پیشرفت امروز",
-                    fontWeight = FontWeight.Bold
-                )
-
+        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+            Column(Modifier.padding(18.dp)) {
+                Text("پیشرفت امروز", fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
-
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.fillMaxWidth()
                 )
-
                 Spacer(Modifier.height(8.dp))
-
                 Text("${(progress * 100).toInt()} درصد تکمیل شده")
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(18.dp))
 
-        InfoCard(
-            "🕒 وضعیت شیفت کاری",
-            "برای مدیریت شیفت‌ها از منوی کناری وارد بخش شیفت‌ها شو."
-        )
+        Text("برنامه‌های مناسب زمان آزاد", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        Spacer(Modifier.height(8.dp))
 
-        Spacer(Modifier.height(20.dp))
+        if (shiftStatus.active && conflictingTasks.isNotEmpty()) {
+            InfoCard(
+                "⚠️ برنامه‌های هم‌زمان با شیفت",
+                "${conflictingTasks.size} برنامه با ساعت کاری تو هم‌پوشانی دارند. در صورت نیاز زمان آن‌ها را تغییر بده."
+            )
+            Spacer(Modifier.height(10.dp))
+        }
 
-        Text(
-            "برنامه‌های پیش رو",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
-        )
+        if (freeTasks.isEmpty()) {
+            InfoCard(
+                "📭 برنامه آزاد باقی‌مانده‌ای نیست",
+                if (todayTasks.isEmpty()) {
+                    "برای امروز هنوز برنامه‌ای ثبت نکرده‌ای."
+                } else {
+                    "برنامه‌های باقی‌مانده با ساعت شیفت تداخل دارند یا همه انجام شده‌اند."
+                }
+            )
+        } else {
+            freeTasks.forEach { task ->
+                TaskCard(
+                    task = task,
+                    onEdit = { onEdit(task) },
+                    onDelete = { onDelete(task) },
+                    onComplete = { onComplete(task, it) }
+                )
+            }
+        }
 
+        Spacer(Modifier.height(18.dp))
+        Text("برنامه‌های پیش رو", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
 
         if (upcomingTasks.isEmpty()) {
-            InfoCard(
-                "📭 برنامه‌ای وجود ندارد",
-                "اولین برنامه خودت را اضافه کن."
-            )
+            InfoCard("📭 برنامه‌ای وجود ندارد", "اولین برنامه خودت را اضافه کن.")
         } else {
             upcomingTasks.take(5).forEach { task ->
                 TaskCard(
                     task = task,
                     onEdit = { onEdit(task) },
                     onDelete = { onDelete(task) },
-                    onComplete = {
-                        onComplete(task, it)
-                    }
+                    onComplete = { onComplete(task, it) }
                 )
             }
         }
 
         Spacer(Modifier.height(18.dp))
-
         MasterButton(
             text = "＋ افزودن برنامه جدید",
             onClick = onAdd,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(56.dp)
+            modifier = Modifier.fillMaxWidth().height(56.dp)
         )
-
         Spacer(Modifier.height(25.dp))
     }
 }
@@ -1332,18 +1344,13 @@ fun TasksPage(
     onDelete: (Task) -> Unit,
     onComplete: (Task, Boolean) -> Unit
 ) {
-    var filter by remember {
-        mutableStateOf("همه")
-    }
+    var filter by remember { mutableStateOf("همه") }
 
     val filtered = when (filter) {
         "انجام نشده" -> tasks.filter { !it.completed }
         "انجام شده" -> tasks.filter { it.completed }
         else -> tasks
-    }.sortedWith(
-        compareBy<Task> { it.date }
-            .thenBy { it.startTime }
-    )
+    }.sortedWith(compareBy<Task> { it.date }.thenBy { it.startTime })
 
     Column(
         modifier = Modifier
@@ -1351,17 +1358,10 @@ fun TasksPage(
             .verticalScroll(rememberScrollState())
             .padding(18.dp)
     ) {
-        Text(
-            "تمام برنامه‌های ثبت‌شده",
-            fontSize = 20.sp,
-            fontWeight = FontWeight.Bold
-        )
-
+        Text("تمام برنامه‌های ثبت‌شده", fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(14.dp))
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             listOf("همه", "انجام نشده", "انجام شده").forEach {
                 FilterChip(
                     selected = filter == it,
@@ -1372,16 +1372,11 @@ fun TasksPage(
         }
 
         Spacer(Modifier.height(12.dp))
-
         Text("تعداد کل: ${tasks.size}")
-
         Spacer(Modifier.height(12.dp))
 
         if (filtered.isEmpty()) {
-            InfoCard(
-                "برنامه‌ای پیدا نشد",
-                "برای شروع یک برنامه جدید اضافه کن."
-            )
+            InfoCard("برنامه‌ای پیدا نشد", "برای شروع یک برنامه جدید اضافه کن.")
         }
 
         filtered.forEach { task ->
@@ -1389,20 +1384,16 @@ fun TasksPage(
                 task = task,
                 onEdit = { onEdit(task) },
                 onDelete = { onDelete(task) },
-                onComplete = {
-                    onComplete(task, it)
-                }
+                onComplete = { onComplete(task, it) }
             )
         }
 
         Spacer(Modifier.height(12.dp))
-
         MasterButton(
             text = "＋ افزودن برنامه",
             onClick = onAdd,
             modifier = Modifier.fillMaxWidth()
         )
-
         Spacer(Modifier.height(25.dp))
     }
 }
@@ -1415,7 +1406,8 @@ fun TasksPage(
 fun ProgressPage(
     tasks: List<Task>,
     todayTasks: List<Task>,
-    progress: Float
+    progress: Float,
+    shifts: Map<String, String>
 ) {
     val completedAll = tasks.count { it.completed }
     val pendingAll = tasks.size - completedAll
@@ -1424,88 +1416,67 @@ fun ProgressPage(
         taskDurationMinutes(it.startTime, it.endTime)
     }
 
+    val today = currentDate()
+    val monthPrefix = today.substring(0, 7)
+    val monthShifts = shifts.filterKeys { it.startsWith("$monthPrefix/") }
+
+    val dCount = monthShifts.values.count { it == "D" }
+    val eCount = monthShifts.values.count { it == "E" }
+    val nCount = monthShifts.values.count { it == "N" }
+    val offCount = monthShifts.values.count { it == "OFF" }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(18.dp)
     ) {
-        Text(
-            "گزارش عملکرد",
-            fontSize = 23.sp,
-            fontWeight = FontWeight.Bold
-        )
-
+        Text("گزارش عملکرد", fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(18.dp))
 
-        InfoCard(
-            "🎯 پیشرفت امروز",
-            "${(progress * 100).toInt()} درصد"
-        )
-
+        InfoCard("🎯 پیشرفت امروز", "${(progress * 100).toInt()} درصد")
         Spacer(Modifier.height(14.dp))
 
-        Card(
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column(
-                modifier = Modifier.padding(18.dp)
-            ) {
-                Text(
-                    "درصد پیشرفت امروز",
-                    fontWeight = FontWeight.Bold
-                )
-
+        Card(modifier = Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(18.dp)) {
+                Text("درصد پیشرفت امروز", fontWeight = FontWeight.Bold)
                 Spacer(Modifier.height(12.dp))
-
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.fillMaxWidth()
                 )
-
                 Spacer(Modifier.height(8.dp))
-
-                Text(
-                    "${todayTasks.count { it.completed }} از ${todayTasks.size} برنامه انجام شده"
-                )
+                Text("${todayTasks.count { it.completed }} از ${todayTasks.size} برنامه انجام شده")
             }
         }
 
         Spacer(Modifier.height(14.dp))
+        SummaryCard("کل برنامه‌ها", tasks.size.toString(), Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
+        SummaryCard("برنامه‌های انجام شده", completedAll.toString(), Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
+        SummaryCard("برنامه‌های باقی‌مانده", pendingAll.toString(), Modifier.fillMaxWidth())
+        Spacer(Modifier.height(12.dp))
+        InfoCard("⌛ مجموع مدت برنامه‌ها", formatTaskDuration(totalMinutes))
 
-        SummaryCard(
-            "کل برنامه‌ها",
-            tasks.size.toString(),
-            Modifier.fillMaxWidth()
-        )
-
+        Spacer(Modifier.height(22.dp))
+        Text("گزارش شیفت‌های ماه جاری", fontSize = 19.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
 
-        SummaryCard(
-            "برنامه‌های انجام شده",
-            completedAll.toString(),
-            Modifier.fillMaxWidth()
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SummaryCard("صبح D", dCount.toString(), Modifier.weight(1f))
+            SummaryCard("عصر E", eCount.toString(), Modifier.weight(1f))
+        }
 
-        Spacer(Modifier.height(12.dp))
-
-        SummaryCard(
-            "برنامه‌های باقی‌مانده",
-            pendingAll.toString(),
-            Modifier.fillMaxWidth()
-        )
-
-        Spacer(Modifier.height(12.dp))
-
-        InfoCard(
-            "⌛ مجموع مدت برنامه‌ها",
-            formatTaskDuration(totalMinutes)
-        )
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SummaryCard("شب N", nCount.toString(), Modifier.weight(1f))
+            SummaryCard("استراحت", offCount.toString(), Modifier.weight(1f))
+        }
 
         Spacer(Modifier.height(20.dp))
-
         Text(
-            "این آمار بر اساس برنامه‌های ثبت‌شده محاسبه می‌شود.",
+            "این آمار بر اساس برنامه‌ها و شیفت‌های ثبت‌شده محاسبه می‌شود.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             fontSize = 13.sp
         )
@@ -1524,21 +1495,10 @@ fun ShiftsPage(
     val colors = MaterialTheme.colorScheme
     val today = currentDate()
 
-    var calendarMonth by remember {
-        mutableStateOf(Calendar.getInstance())
-    }
-
-    var selectedDate by remember {
-        mutableStateOf(today)
-    }
-
-    var showDialog by remember {
-        mutableStateOf(false)
-    }
-
-    var dialogCode by remember {
-        mutableStateOf("OFF")
-    }
+    var calendarMonth by remember { mutableStateOf(Calendar.getInstance()) }
+    var selectedDate by remember { mutableStateOf(today) }
+    var showDialog by remember { mutableStateOf(false) }
+    var dialogCode by remember { mutableStateOf("OFF") }
 
     val year = calendarMonth.get(Calendar.YEAR)
     val month = calendarMonth.get(Calendar.MONTH)
@@ -1556,34 +1516,17 @@ fun ShiftsPage(
     }
 
     val calendarDays = buildList<Int?> {
-        repeat(firstDayOffset) {
-            add(null)
-        }
-        for (day in 1..daysInMonth) {
-            add(day)
-        }
+        repeat(firstDayOffset) { add(null) }
+        for (day in 1..daysInMonth) add(day)
     }
 
     val weekDays = listOf(
-        "یکشنبه",
-        "دوشنبه",
-        "سه‌شنبه",
-        "چهارشنبه",
-        "پنجشنبه",
-        "جمعه",
-        "شنبه"
+        "یکشنبه", "دوشنبه", "سه‌شنبه",
+        "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"
     )
 
-    val monthName = String.format(
-        Locale.US,
-        "%04d/%02d",
-        year,
-        month + 1
-    )
-
-    val monthShifts = shifts.filterKeys {
-        it.startsWith("$monthName/")
-    }
+    val monthName = String.format(Locale.US, "%04d/%02d", year, month + 1)
+    val monthShifts = shifts.filterKeys { it.startsWith("$monthName/") }
 
     val dCount = monthShifts.values.count { it == "D" }
     val eCount = monthShifts.values.count { it == "E" }
@@ -1596,15 +1539,8 @@ fun ShiftsPage(
             .verticalScroll(rememberScrollState())
             .padding(14.dp)
     ) {
-
-        Text(
-            "مدیریت شیفت‌های کاری",
-            fontSize = 23.sp,
-            fontWeight = FontWeight.Bold
-        )
-
+        Text("مدیریت شیفت‌های کاری", fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
-
         Text(
             "برای ثبت شیفت، روز موردنظر را انتخاب کن.",
             color = colors.onSurfaceVariant,
@@ -1613,16 +1549,9 @@ fun ShiftsPage(
 
         Spacer(Modifier.height(18.dp))
 
-        // MONTH NAVIGATION
-
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp)
-        ) {
+        Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(10.dp),
+                modifier = Modifier.fillMaxWidth().padding(10.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -1630,9 +1559,7 @@ fun ShiftsPage(
                     text = "ماه قبل",
                     style = MasterButtonStyle.SECONDARY,
                     onClick = {
-                        calendarMonth = (
-                            calendarMonth.clone() as Calendar
-                        ).apply {
+                        calendarMonth = (calendarMonth.clone() as Calendar).apply {
                             add(Calendar.MONTH, -1)
                         }
                     }
@@ -1649,9 +1576,7 @@ fun ShiftsPage(
                     text = "ماه بعد",
                     style = MasterButtonStyle.SECONDARY,
                     onClick = {
-                        calendarMonth = (
-                            calendarMonth.clone() as Calendar
-                        ).apply {
+                        calendarMonth = (calendarMonth.clone() as Calendar).apply {
                             add(Calendar.MONTH, 1)
                         }
                     }
@@ -1660,53 +1585,25 @@ fun ShiftsPage(
         }
 
         Spacer(Modifier.height(18.dp))
-
-        Text(
-            "ساعت شیفت‌ها",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
-
+        Text("ساعت شیفت‌ها", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
 
         InfoCard("☀️ شیفت D", "صبح: 07:00 تا 14:00")
-
         Spacer(Modifier.height(8.dp))
-
         InfoCard("🌇 شیفت E", "عصر: 14:00 تا 21:00")
-
         Spacer(Modifier.height(8.dp))
-
         InfoCard("🌙 شیفت N", "شب: 21:00 تا 07:30 روز بعد")
-
         Spacer(Modifier.height(8.dp))
-
         InfoCard("🏖️ استراحت", "بدون شیفت کاری")
 
         Spacer(Modifier.height(20.dp))
-
-        Text(
-            "تقویم ماهانه",
-            fontSize = 19.sp,
-            fontWeight = FontWeight.Bold
-        )
-
+        Text("تقویم ماهانه", fontSize = 19.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(12.dp))
 
-        Row(
-            modifier = Modifier.fillMaxWidth()
-        ) {
+        Row(Modifier.fillMaxWidth()) {
             weekDays.forEach { day ->
-                Box(
-                    modifier = Modifier.weight(1f),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        day.take(2),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = colors.primary
-                    )
+                Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                    Text(day.take(2), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = colors.primary)
                 }
             }
         }
@@ -1714,23 +1611,15 @@ fun ShiftsPage(
         Spacer(Modifier.height(8.dp))
 
         calendarDays.chunked(7).forEach { week ->
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-
                 week.forEach { day ->
-
                     if (day == null) {
-                        Spacer(
-                            modifier = Modifier
-                                .weight(1f)
-                                .aspectRatio(0.85f)
-                        )
+                        Spacer(Modifier.weight(1f).aspectRatio(0.85f))
                     } else {
-
-                        val dateKey = String.format(
+                        val date = String.format(
                             Locale.US,
                             "%04d/%02d/%02d",
                             year,
@@ -1738,8 +1627,8 @@ fun ShiftsPage(
                             day
                         )
 
-                        val code = shifts[dateKey]
-                        val isToday = dateKey == today
+                        val code = shifts[date]
+                        val isToday = date == today
 
                         val backgroundColor = when (code) {
                             "D" -> Color(0xFFB88B24)
@@ -1754,29 +1643,18 @@ fun ShiftsPage(
                                 .weight(1f)
                                 .aspectRatio(0.85f)
                                 .clickable {
-                                    selectedDate = dateKey
+                                    selectedDate = date
                                     dialogCode = code ?: "OFF"
                                     showDialog = true
                                 },
                             shape = RoundedCornerShape(10.dp),
-                            border = if (isToday) {
-                                BorderStroke(
-                                    2.dp,
-                                    colors.primary
-                                )
-                            } else null,
+                            border = if (isToday) BorderStroke(2.dp, colors.primary) else null,
                             colors = CardDefaults.cardColors(
-                                containerColor = if (code != null) {
-                                    backgroundColor
-                                } else {
-                                    colors.surfaceVariant
-                                }
+                                containerColor = if (code != null) backgroundColor else colors.surfaceVariant
                             )
                         ) {
                             Column(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(3.dp),
+                                modifier = Modifier.fillMaxSize().padding(3.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally,
                                 verticalArrangement = Arrangement.Center
                             ) {
@@ -1784,26 +1662,13 @@ fun ShiftsPage(
                                     toPersianDigits(day.toString()),
                                     fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = if (code != null) {
-                                        Color.White
-                                    } else {
-                                        colors.onSurface
-                                    }
+                                    color = if (code != null) Color.White else colors.onSurface
                                 )
 
                                 if (code != null) {
-                                    Text(
-                                        code,
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
+                                    Text(code, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color.White)
                                 } else {
-                                    Text(
-                                        "＋",
-                                        fontSize = 12.sp,
-                                        color = colors.onSurfaceVariant
-                                    )
+                                    Text("＋", fontSize = 12.sp, color = colors.onSurfaceVariant)
                                 }
                             }
                         }
@@ -1811,63 +1676,28 @@ fun ShiftsPage(
                 }
 
                 repeat(7 - week.size) {
-                    Spacer(
-                        modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(0.85f)
-                    )
+                    Spacer(Modifier.weight(1f).aspectRatio(0.85f))
                 }
             }
-
             Spacer(Modifier.height(5.dp))
         }
 
         Spacer(Modifier.height(20.dp))
-
-        Text(
-            "گزارش شیفت‌های این ماه",
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
-
+        Text("گزارش شیفت‌های این ماه", fontSize = 18.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
 
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SummaryCard(
-                "صبح D",
-                dCount.toString(),
-                Modifier.weight(1f)
-            )
-
-            SummaryCard(
-                "عصر E",
-                eCount.toString(),
-                Modifier.weight(1f)
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SummaryCard("صبح D", dCount.toString(), Modifier.weight(1f))
+            SummaryCard("عصر E", eCount.toString(), Modifier.weight(1f))
         }
 
         Spacer(Modifier.height(8.dp))
-
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            SummaryCard(
-                "شب N",
-                nCount.toString(),
-                Modifier.weight(1f)
-            )
-
-            SummaryCard(
-                "استراحت",
-                offCount.toString(),
-                Modifier.weight(1f)
-            )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SummaryCard("شب N", nCount.toString(), Modifier.weight(1f))
+            SummaryCard("استراحت", offCount.toString(), Modifier.weight(1f))
         }
 
         Spacer(Modifier.height(18.dp))
-
         val todayCode = shifts[today]
 
         InfoCard(
@@ -1882,10 +1712,7 @@ fun ShiftsPage(
         Spacer(Modifier.height(25.dp))
     }
 
-    // SHIFT EDITOR DIALOG
-
     if (showDialog) {
-
         val shiftOptions = listOf(
             "D" to "☀️ شیفت صبح",
             "E" to "🌇 شیفت عصر",
@@ -1894,46 +1721,30 @@ fun ShiftsPage(
         )
 
         AlertDialog(
-            onDismissRequest = {
-                showDialog = false
-            },
-
+            onDismissRequest = { showDialog = false },
             title = {
                 Text(
                     "ثبت شیفت روز ${toPersianDigits(selectedDate)}",
                     fontWeight = FontWeight.Bold
                 )
             },
-
             text = {
                 Column {
-
                     shiftOptions.forEach { option ->
-
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable {
-                                    dialogCode = option.first
-                                }
+                                .clickable { dialogCode = option.first }
                                 .padding(vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             RadioButton(
                                 selected = dialogCode == option.first,
-                                onClick = {
-                                    dialogCode = option.first
-                                }
+                                onClick = { dialogCode = option.first }
                             )
-
                             Spacer(Modifier.width(8.dp))
-
                             Column {
-                                Text(
-                                    option.second,
-                                    fontWeight = FontWeight.Bold
-                                )
-
+                                Text(option.second, fontWeight = FontWeight.Bold)
                                 Text(
                                     shiftHours(option.first),
                                     fontSize = 12.sp,
@@ -1944,7 +1755,6 @@ fun ShiftsPage(
                     }
                 }
             },
-
             confirmButton = {
                 MasterButton(
                     text = "ذخیره شیفت",
@@ -1956,11 +1766,8 @@ fun ShiftsPage(
                     }
                 )
             },
-
             dismissButton = {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     MasterButton(
                         text = "حذف",
                         style = MasterButtonStyle.DANGER,
@@ -1971,13 +1778,10 @@ fun ShiftsPage(
                             showDialog = false
                         }
                     )
-
                     MasterButton(
                         text = "انصراف",
                         style = MasterButtonStyle.SECONDARY,
-                        onClick = {
-                            showDialog = false
-                        }
+                        onClick = { showDialog = false }
                     )
                 }
             }
@@ -1990,66 +1794,39 @@ fun ShiftsPage(
 // --------------------------------------------------
 
 @Composable
-fun SettingsPage(
-    onAppearanceClick: () -> Unit
-) {
+fun SettingsPage(onAppearanceClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(18.dp)
     ) {
-        Text(
-            "تنظیمات برنامه",
-            fontSize = 23.sp,
-            fontWeight = FontWeight.Bold
-        )
-
+        Text("تنظیمات برنامه", fontSize = 23.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(18.dp))
 
         Card(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clickable {
-                    onAppearanceClick()
-                },
+            modifier = Modifier.fillMaxWidth().clickable { onAppearanceClick() },
             shape = RoundedCornerShape(18.dp)
         ) {
             Row(
                 modifier = Modifier.padding(18.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        "🎨 ظاهر برنامه",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp
-                    )
-
+                Column(Modifier.weight(1f)) {
+                    Text("🎨 ظاهر برنامه", fontWeight = FontWeight.Bold, fontSize = 17.sp)
                     Spacer(Modifier.height(6.dp))
-
                     Text("انتخاب تم و تنظیم انیمیشن‌ها")
                 }
-
-                Text(
-                    "‹",
-                    fontSize = 28.sp,
-                    color = MaterialTheme.colorScheme.primary
-                )
+                Text("‹", fontSize = 28.sp, color = MaterialTheme.colorScheme.primary)
             }
         }
 
         Spacer(Modifier.height(12.dp))
-
         InfoCard(
             "💾 ذخیره اطلاعات",
             "اطلاعات برنامه‌ها و شیفت‌ها به‌صورت محلی روی گوشی ذخیره می‌شوند."
         )
-
         Spacer(Modifier.height(12.dp))
-
         InfoCard("📱 نسخه برنامه", "Time Master")
     }
 }
@@ -2066,41 +1843,23 @@ fun TaskCard(
     onComplete: (Boolean) -> Unit
 ) {
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 12.dp),
+        modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp),
         shape = RoundedCornerShape(18.dp)
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp)
-        ) {
+        Column(Modifier.padding(16.dp)) {
             Text(
                 task.title,
                 fontSize = 17.sp,
                 fontWeight = FontWeight.Bold,
-                textDecoration = if (task.completed) {
-                    TextDecoration.LineThrough
-                } else {
-                    TextDecoration.None
-                }
+                textDecoration = if (task.completed) TextDecoration.LineThrough else TextDecoration.None
             )
 
             Spacer(Modifier.height(8.dp))
-
-            Text("📅 تاریخ: ${task.date}")
+            Text("📅 تاریخ: ${toPersianDigits(task.date)}")
             Text("⏰ ${task.startTime} تا ${task.endTime}")
-
             Text(
-                "⌛ مدت: ${
-                    formatTaskDuration(
-                        taskDurationMinutes(
-                            task.startTime,
-                            task.endTime
-                        )
-                    )
-                }"
+                "⌛ مدت: ${formatTaskDuration(taskDurationMinutes(task.startTime, task.endTime))}"
             )
-
             Text("⭐ اولویت: ${task.priority}")
 
             if (task.description.isNotBlank()) {
@@ -2108,14 +1867,8 @@ fun TaskCard(
                 Text("توضیحات: ${task.description}")
             }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Checkbox(
-                    checked = task.completed,
-                    onCheckedChange = onComplete
-                )
-
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = task.completed, onCheckedChange = onComplete)
                 Text(
                     if (task.completed) "انجام شده" else "انجام نشده",
                     fontSize = 13.sp
@@ -2132,7 +1885,6 @@ fun TaskCard(
                     modifier = Modifier.weight(1f),
                     style = MasterButtonStyle.SECONDARY
                 )
-
                 MasterButton(
                     text = "حذف",
                     onClick = onDelete,
@@ -2149,29 +1901,12 @@ fun TaskCard(
 // --------------------------------------------------
 
 @Composable
-fun InfoCard(
-    title: String,
-    description: String
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp)
-        ) {
-            Text(
-                title,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold
-            )
-
+fun InfoCard(title: String, description: String) {
+    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(18.dp)) {
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.Bold)
             Spacer(Modifier.height(8.dp))
-
-            Text(
-                description,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Text(description, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -2186,22 +1921,15 @@ fun SummaryCard(
     value: String,
     modifier: Modifier = Modifier
 ) {
-    Card(
-        modifier = modifier,
-        shape = RoundedCornerShape(18.dp)
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp)
-        ) {
+    Card(modifier = modifier, shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(16.dp)) {
             Text(
                 value,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.primary
             )
-
             Spacer(Modifier.height(6.dp))
-
             Text(title, fontSize = 13.sp)
         }
     }
@@ -2227,9 +1955,7 @@ fun TaskEditorDialog(
         mutableStateOf(initialTask?.description ?: "")
     }
 
-    val calendar = remember {
-        Calendar.getInstance()
-    }
+    val calendar = remember { Calendar.getInstance() }
 
     var date by remember(initialTask?.id) {
         mutableStateOf(initialTask?.date ?: currentDate())
@@ -2247,24 +1973,16 @@ fun TaskEditorDialog(
         mutableStateOf(initialTask?.priority ?: "متوسط")
     }
 
-    var showError by remember {
-        mutableStateOf(false)
-    }
+    var showError by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-
         title = {
             Text(
-                if (initialTask == null) {
-                    "افزودن برنامه جدید"
-                } else {
-                    "ویرایش برنامه"
-                },
+                if (initialTask == null) "افزودن برنامه جدید" else "ویرایش برنامه",
                 fontWeight = FontWeight.Bold
             )
         },
-
         text = {
             Column(
                 modifier = Modifier
@@ -2286,7 +2004,7 @@ fun TaskEditorDialog(
                 Spacer(Modifier.height(12.dp))
 
                 MasterButton(
-                    text = "📅 انتخاب تاریخ: $date",
+                    text = "📅 انتخاب تاریخ: ${toPersianDigits(date)}",
                     onClick = {
                         DatePickerDialog(
                             context,
@@ -2320,12 +2038,7 @@ fun TaskEditorDialog(
                         TimePickerDialog(
                             context,
                             { _, h, m ->
-                                startTime = String.format(
-                                    Locale.US,
-                                    "%02d:%02d",
-                                    h,
-                                    m
-                                )
+                                startTime = String.format(Locale.US, "%02d:%02d", h, m)
                             },
                             hour,
                             minute,
@@ -2348,12 +2061,7 @@ fun TaskEditorDialog(
                         TimePickerDialog(
                             context,
                             { _, h, m ->
-                                endTime = String.format(
-                                    Locale.US,
-                                    "%02d:%02d",
-                                    h,
-                                    m
-                                )
+                                endTime = String.format(Locale.US, "%02d:%02d", h, m)
                             },
                             hour,
                             minute,
@@ -2366,11 +2074,7 @@ fun TaskEditorDialog(
 
                 Spacer(Modifier.height(8.dp))
 
-                val duration = taskDurationMinutes(
-                    startTime,
-                    endTime
-                )
-
+                val duration = taskDurationMinutes(startTime, endTime)
                 if (duration > 0) {
                     Text(
                         "مدت فعالیت: ${formatTaskDuration(duration)}",
@@ -2380,15 +2084,9 @@ fun TaskEditorDialog(
                 }
 
                 Spacer(Modifier.height(12.dp))
+                Text("اولویت برنامه:", fontWeight = FontWeight.Bold)
 
-                Text(
-                    "اولویت برنامه:",
-                    fontWeight = FontWeight.Bold
-                )
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("کم", "متوسط", "زیاد").forEach { level ->
                         FilterChip(
                             selected = priority == level,
@@ -2411,7 +2109,6 @@ fun TaskEditorDialog(
 
                 if (showError) {
                     Spacer(Modifier.height(8.dp))
-
                     Text(
                         "عنوان را وارد کن و ساعت شروع و پایان نباید یکسان باشند.",
                         color = MaterialTheme.colorScheme.error
@@ -2419,19 +2116,11 @@ fun TaskEditorDialog(
                 }
             }
         },
-
         confirmButton = {
             MasterButton(
-                text = if (initialTask == null) {
-                    "ذخیره برنامه"
-                } else {
-                    "ذخیره تغییرات"
-                },
+                text = if (initialTask == null) "ذخیره برنامه" else "ذخیره تغییرات",
                 onClick = {
-                    val duration = taskDurationMinutes(
-                        startTime,
-                        endTime
-                    )
+                    val duration = taskDurationMinutes(startTime, endTime)
 
                     if (title.isNotBlank() && duration > 0) {
                         onSave(
@@ -2442,8 +2131,7 @@ fun TaskEditorDialog(
                                 endTime = endTime,
                                 priority = priority,
                                 description = description.trim(),
-                                id = initialTask?.id
-                                    ?: UUID.randomUUID().toString(),
+                                id = initialTask?.id ?: UUID.randomUUID().toString(),
                                 completed = initialTask?.completed ?: false
                             )
                         )
@@ -2453,7 +2141,6 @@ fun TaskEditorDialog(
                 }
             )
         },
-
         dismissButton = {
             MasterButton(
                 text = "انصراف",

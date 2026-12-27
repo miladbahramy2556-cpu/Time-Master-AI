@@ -39,6 +39,9 @@ import androidx.compose.ui.unit.sp
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
+import android.icu.util.ULocale
+import android.icu.util.IslamicCalendar
+import android.icu.util.Calendar as IcuCalendar
 import java.util.Locale
 import java.util.UUID
 import kotlinx.coroutines.delay
@@ -54,6 +57,7 @@ private const val THEME_LIGHT = 2
 private const val THEME_TEAL = 3
 
 private val LocalMotionEnabled = compositionLocalOf { true }
+private val LocalCalendarType = compositionLocalOf { "PERSIAN" }
 
 private fun getThemeScheme(id: Int): ColorScheme {
     return when (id) {
@@ -327,6 +331,107 @@ private fun jalaliDate(calendar: Calendar): String {
     return String.format(Locale.US, "%04d/%02d/%02d", jy, jm, jd)
 }
 
+
+private const val CALENDAR_GREGORIAN = "GREGORIAN"
+private const val CALENDAR_PERSIAN = "PERSIAN"
+private const val CALENDAR_UMM_AL_QURA = "UMM_AL_QURA"
+
+private fun createDisplayCalendar(type: String, timeInMillis: Long): IcuCalendar {
+    val locale = ULocale("fa_IR")
+    val calendar: IcuCalendar = when (type) {
+        CALENDAR_GREGORIAN -> IcuCalendar.getInstance(ULocale("en_US@calendar=gregorian"))
+        CALENDAR_UMM_AL_QURA -> IslamicCalendar(locale).apply {
+            calculationType = IslamicCalendar.CalculationType.ISLAMIC_UMALQURA
+        }
+        else -> IcuCalendar.getInstance(ULocale("fa_IR@calendar=persian"))
+    }
+    calendar.timeInMillis = timeInMillis
+    return calendar
+}
+
+private fun formatDateForDisplay(dateKey: String, type: String): String {
+    return try {
+        val parts = dateKey.split("/")
+        if (parts.size != 3) return toPersianDigits(dateKey)
+        val gregorian = Calendar.getInstance().apply {
+            set(
+                parts[0].toInt(),
+                parts[1].toInt() - 1,
+                parts[2].toInt(),
+                12, 0, 0
+            )
+            set(Calendar.MILLISECOND, 0)
+        }
+        val display = createDisplayCalendar(type, gregorian.timeInMillis)
+        val value = String.format(
+            Locale.US,
+            "%04d/%02d/%02d",
+            display.get(IcuCalendar.YEAR),
+            display.get(IcuCalendar.MONTH) + 1,
+            display.get(IcuCalendar.DAY_OF_MONTH)
+        )
+        toPersianDigits(value)
+    } catch (_: Exception) {
+        toPersianDigits(dateKey)
+    }
+}
+
+private fun displayCalendarDateToGregorianKey(
+    year: Int,
+    month: Int,
+    day: Int,
+    type: String
+): String? {
+    return try {
+        val locale = ULocale("fa_IR")
+        val calendar: IcuCalendar = when (type) {
+            CALENDAR_GREGORIAN -> IcuCalendar.getInstance(ULocale("en_US@calendar=gregorian"))
+            CALENDAR_UMM_AL_QURA -> IslamicCalendar(locale).apply {
+                calculationType = IslamicCalendar.CalculationType.ISLAMIC_UMALQURA
+            }
+            else -> IcuCalendar.getInstance(ULocale("fa_IR@calendar=persian"))
+        }
+        calendar.clear()
+        calendar.set(year, month - 1, day, 12, 0, 0)
+        calendar.set(IcuCalendar.MILLISECOND, 0)
+        if (
+            calendar.get(IcuCalendar.YEAR) != year ||
+            calendar.get(IcuCalendar.MONTH) != month - 1 ||
+            calendar.get(IcuCalendar.DAY_OF_MONTH) != day
+        ) return null
+        val gregorian = Calendar.getInstance().apply {
+            timeInMillis = calendar.timeInMillis
+        }
+        dateKey(gregorian)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+private fun displayCalendarMonthKey(dateKey: String, type: String): String {
+    return try {
+        val parts = dateKey.split("/")
+        val gregorian = Calendar.getInstance().apply {
+            set(parts[0].toInt(), parts[1].toInt() - 1, parts[2].toInt(), 12, 0, 0)
+        }
+        val display = createDisplayCalendar(type, gregorian.timeInMillis)
+        String.format(
+            Locale.US,
+            "%04d/%02d",
+            display.get(IcuCalendar.YEAR),
+            display.get(IcuCalendar.MONTH) + 1
+        )
+    } catch (_: Exception) {
+        ""
+    }
+}
+
+private fun calendarTypeName(type: String): String = when (type) {
+    CALENDAR_GREGORIAN -> "میلادی"
+    CALENDAR_UMM_AL_QURA -> "قمری (ام‌القری)"
+    else -> "شمسی"
+}
+
 // --------------------------------------------------
 // SHIFT SYSTEM
 // --------------------------------------------------
@@ -467,55 +572,47 @@ private fun getShiftStatus(
 // بازه کاری شیفت برای بررسی تداخل برنامه‌ها
 private fun taskOverlapsShift(
     task: Task,
-    shiftCode: String,
-    isPreviousNight: Boolean
+    shifts: Map<String, String>
 ): Boolean {
-    if (shiftCode.isBlank() || shiftCode == "OFF") return false
+    val taskDateParts = task.date.split("/")
+    if (taskDateParts.size != 3) return false
+    val taskDate = Calendar.getInstance().apply {
+        set(
+            taskDateParts[0].toIntOrNull() ?: return false,
+            (taskDateParts[1].toIntOrNull() ?: return false) - 1,
+            taskDateParts[2].toIntOrNull() ?: return false,
+            0, 0, 0
+        )
+        set(Calendar.MILLISECOND, 0)
+    }
+    val thisDateKey = dateKey(taskDate)
+    val previousDateKey = (taskDate.clone() as Calendar).apply {
+        add(Calendar.DAY_OF_MONTH, -1)
+    }.let { dateKey(it) }
 
-    val taskStart = task.startTime.split(":").let {
-        (it.getOrNull(0)?.toIntOrNull() ?: 0) * 60 +
-            (it.getOrNull(1)?.toIntOrNull() ?: 0)
+    val startParts = task.startTime.split(":")
+    val taskStart = (startParts.getOrNull(0)?.toIntOrNull() ?: return false) * 60 +
+        (startParts.getOrNull(1)?.toIntOrNull() ?: return false)
+    val duration = taskDurationMinutes(task.startTime, task.endTime)
+    if (duration <= 0) return false
+    val taskEnd = taskStart + duration
+
+    val shiftRanges = mutableListOf<Pair<Int, Int>>()
+    when (shifts[thisDateKey]) {
+        "D" -> shiftRanges += 420 to 840
+        "E" -> shiftRanges += 840 to 1260
+        "N" -> shiftRanges += 1260 to 1890
+    }
+    if (shifts[previousDateKey] == "N") {
+        shiftRanges += 0 to 450
     }
 
-    val taskDuration = taskDurationMinutes(task.startTime, task.endTime)
-    if (taskDuration <= 0) return false
-
-    val taskEnd = taskStart + taskDuration
-
-    val shiftStart: Int
-    val shiftEnd: Int
-
-    when {
-        isPreviousNight -> {
-            shiftStart = 0
-            shiftEnd = 450
+    return shiftRanges.any { (shiftStart, shiftEnd) ->
+        listOf(-1440, 0, 1440).any { offset ->
+            val start = taskStart + offset
+            val end = taskEnd + offset
+            start < shiftEnd && end > shiftStart
         }
-
-        shiftCode == "D" -> {
-            shiftStart = 420
-            shiftEnd = 840
-        }
-
-        shiftCode == "E" -> {
-            shiftStart = 840
-            shiftEnd = 1260
-        }
-
-        shiftCode == "N" -> {
-            shiftStart = 1260
-            shiftEnd = 1890
-        }
-
-        else -> return false
-    }
-
-    val ranges = listOf(
-        taskStart to taskEnd,
-        (taskStart + 1440) to (taskEnd + 1440)
-    )
-
-    return ranges.any { (start, end) ->
-        start < shiftEnd && end > shiftStart
     }
 }
 
@@ -525,6 +622,7 @@ private fun taskOverlapsShift(
 
 @Composable
 fun DigitalClockCard() {
+    val calendarType = LocalCalendarType.current
     var now by remember { mutableStateOf(Calendar.getInstance()) }
 
     LaunchedEffect(Unit) {
@@ -601,7 +699,7 @@ fun DigitalClockCard() {
                 Spacer(Modifier.height(5.dp))
 
                 Text(
-                    toPersianDigits(jalaliDate(now)),
+                    formatDateForDisplay(dateKey(now), calendarType),
                     fontSize = 15.sp,
                     color = colors.onSurfaceVariant
                 )
@@ -768,13 +866,26 @@ fun TimeMasterApp() {
         )
     }
 
+    var calendarType by remember {
+        mutableStateOf(
+            appearancePrefs.getString("calendar_type", CALENDAR_PERSIAN)
+                ?: CALENDAR_PERSIAN
+        )
+    }
+
     MaterialTheme(colorScheme = getThemeScheme(themeId)) {
         CompositionLocalProvider(
-            LocalMotionEnabled provides animations
+            LocalMotionEnabled provides animations,
+            LocalCalendarType provides calendarType
         ) {
             TimeMasterHome(
                 themeId = themeId,
                 animations = animations,
+                calendarType = calendarType,
+                onCalendarChange = {
+                    calendarType = it
+                    appearancePrefs.edit().putString("calendar_type", it).apply()
+                },
                 onThemeChange = {
                     themeId = it
                     saveAppearance(context, themeId, animations)
@@ -796,6 +907,8 @@ fun TimeMasterApp() {
 fun TimeMasterHome(
     themeId: Int,
     animations: Boolean,
+    calendarType: String,
+    onCalendarChange: (String) -> Unit,
     onThemeChange: (Int) -> Unit,
     onAnimationChange: (Boolean) -> Unit
 ) {
@@ -1101,9 +1214,11 @@ fun TimeMasterHome(
                         }
                     )
 
-                    "settings" -> SettingsPage {
-                        selectedPage = "appearance"
-                    }
+                    "settings" -> SettingsPage(
+                        onAppearanceClick = { selectedPage = "appearance" },
+                        calendarType = calendarType,
+                        onCalendarChange = onCalendarChange
+                    )
 
                     "appearance" -> AppearancePage(
                         themeId = themeId,
@@ -1473,19 +1588,11 @@ fun DashboardPage(
     val pending = todayTasks.count { !it.completed }
 
     val conflictingTasks = todayTasks.filter {
-        !it.completed && taskOverlapsShift(
-            it,
-            shiftStatus.code,
-            shiftStatus.isPreviousNight
-        )
+        !it.completed && taskOverlapsShift(it, shifts)
     }
 
     val freeTasks = todayTasks.filter {
-        !it.completed && !taskOverlapsShift(
-            it,
-            shiftStatus.code,
-            shiftStatus.isPreviousNight
-        )
+        !it.completed && !taskOverlapsShift(it, shifts)
     }
 
     Column(
@@ -1515,7 +1622,7 @@ fun DashboardPage(
 
         InfoCard(
             "📅 امروز",
-            toPersianDigits(today)
+            formatDateForDisplay(today, LocalCalendarType.current)
         )
 
         Spacer(Modifier.height(14.dp))
@@ -1767,10 +1874,11 @@ fun ProgressPage(
     }
 
     val today = currentDate()
-    val monthPrefix = today.substring(0, 7)
+    val calendarType = LocalCalendarType.current
+    val monthPrefix = displayCalendarMonthKey(today, calendarType)
 
     val monthShifts = shifts.filterKeys {
-        it.startsWith("$monthPrefix/")
+        displayCalendarMonthKey(it, calendarType) == monthPrefix
     }
 
     val dCount = monthShifts.values.count { it == "D" }
@@ -1917,46 +2025,33 @@ fun ShiftsPage(
 ) {
     val colors = MaterialTheme.colorScheme
     val today = currentDate()
+    val calendarType = LocalCalendarType.current
 
-    var calendarMonth by remember {
-        mutableStateOf(Calendar.getInstance())
+    var calendarMonthMillis by remember(calendarType) {
+        mutableLongStateOf(
+            createDisplayCalendar(calendarType, System.currentTimeMillis()).apply {
+                set(IcuCalendar.DAY_OF_MONTH, 1)
+            }.timeInMillis
+        )
     }
 
-    var selectedDate by remember {
-        mutableStateOf(today)
-    }
+    var selectedDate by remember { mutableStateOf(today) }
+    var showDialog by remember { mutableStateOf(false) }
+    var dialogCode by remember { mutableStateOf("OFF") }
 
-    var showDialog by remember {
-        mutableStateOf(false)
+    val monthCalendar = createDisplayCalendar(calendarType, calendarMonthMillis).apply {
+        set(IcuCalendar.DAY_OF_MONTH, 1)
     }
-
-    var dialogCode by remember {
-        mutableStateOf("OFF")
-    }
-
-    val year = calendarMonth.get(Calendar.YEAR)
-    val month = calendarMonth.get(Calendar.MONTH)
-
-    val daysInMonth = remember(year, month) {
-        Calendar.getInstance().apply {
-            set(year, month, 1)
-        }.getActualMaximum(Calendar.DAY_OF_MONTH)
-    }
-
-    val firstDayOffset = remember(year, month) {
-        Calendar.getInstance().apply {
-            set(year, month, 1)
-        }.get(Calendar.DAY_OF_WEEK) - 1
-    }
+    val year = monthCalendar.get(IcuCalendar.YEAR)
+    val month = monthCalendar.get(IcuCalendar.MONTH)
+    val daysInMonth = monthCalendar.getActualMaximum(IcuCalendar.DAY_OF_MONTH)
+    val firstDayOffset = Calendar.getInstance().apply {
+        timeInMillis = monthCalendar.timeInMillis
+    }.get(Calendar.DAY_OF_WEEK) - 1
 
     val calendarDays = buildList<Int?> {
-        repeat(firstDayOffset) {
-            add(null)
-        }
-
-        for (day in 1..daysInMonth) {
-            add(day)
-        }
+        repeat(firstDayOffset) { add(null) }
+        for (day in 1..daysInMonth) add(day)
     }
 
     val weekDays = listOf(
@@ -1964,15 +2059,9 @@ fun ShiftsPage(
         "چهارشنبه", "پنجشنبه", "جمعه", "شنبه"
     )
 
-    val monthName = String.format(
-        Locale.US,
-        "%04d/%02d",
-        year,
-        month + 1
-    )
-
+    val monthName = String.format(Locale.US, "%04d/%02d", year, month + 1)
     val monthShifts = shifts.filterKeys {
-        it.startsWith("$monthName/")
+        displayCalendarMonthKey(it, calendarType) == monthName
     }
 
     val dCount = monthShifts.values.count { it == "D" }
@@ -2017,10 +2106,12 @@ fun ShiftsPage(
                     text = "ماه قبل",
                     style = MasterButtonStyle.SECONDARY,
                     onClick = {
-                        calendarMonth =
-                            (calendarMonth.clone() as Calendar).apply {
-                                add(Calendar.MONTH, -1)
-                            }
+                        calendarMonthMillis = createDisplayCalendar(
+                            calendarType, calendarMonthMillis
+                        ).apply {
+                            add(IcuCalendar.MONTH, -1)
+                            set(IcuCalendar.DAY_OF_MONTH, 1)
+                        }.timeInMillis
                     }
                 )
 
@@ -2035,10 +2126,12 @@ fun ShiftsPage(
                     text = "ماه بعد",
                     style = MasterButtonStyle.SECONDARY,
                     onClick = {
-                        calendarMonth =
-                            (calendarMonth.clone() as Calendar).apply {
-                                add(Calendar.MONTH, 1)
-                            }
+                        calendarMonthMillis = createDisplayCalendar(
+                            calendarType, calendarMonthMillis
+                        ).apply {
+                            add(IcuCalendar.MONTH, 1)
+                            set(IcuCalendar.DAY_OF_MONTH, 1)
+                        }.timeInMillis
                     }
                 )
             }
@@ -2109,13 +2202,9 @@ fun ShiftsPage(
                         )
                     } else {
 
-                        val date = String.format(
-                            Locale.US,
-                            "%04d/%02d/%02d",
-                            year,
-                            month + 1,
-                            day
-                        )
+                        val date = displayCalendarDateToGregorianKey(
+                            year, month + 1, day, calendarType
+                        ) ?: today
 
                         val code = shifts[date]
                         val isToday = date == today
@@ -2363,7 +2452,11 @@ fun ShiftsPage(
 // --------------------------------------------------
 
 @Composable
-fun SettingsPage(onAppearanceClick: () -> Unit) {
+fun SettingsPage(
+    onAppearanceClick: () -> Unit,
+    calendarType: String,
+    onCalendarChange: (String) -> Unit
+) {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -2377,6 +2470,48 @@ fun SettingsPage(onAppearanceClick: () -> Unit) {
         )
 
         Spacer(Modifier.height(18.dp))
+
+        Text(
+            "📅 تقویم برنامه",
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold
+        )
+        Spacer(Modifier.height(8.dp))
+        Text(
+            "تقویم انتخابی در نمایش تاریخ‌ها استفاده می‌شود؛ تاریخ‌های ذخیره‌شده برای حفظ اطلاعات قبلی میلادی باقی می‌مانند.",
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 12.sp
+        )
+        Spacer(Modifier.height(8.dp))
+        listOf(
+            CALENDAR_GREGORIAN to "میلادی",
+            CALENDAR_PERSIAN to "شمسی",
+            CALENDAR_UMM_AL_QURA to "قمری (ام‌القری)"
+        ).forEach { option ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 6.dp)
+                    .clickable { onCalendarChange(option.first) },
+                shape = RoundedCornerShape(14.dp),
+                border = if (calendarType == option.first) {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.primary)
+                } else null
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = calendarType == option.first,
+                        onClick = { onCalendarChange(option.first) }
+                    )
+                    Text(option.second, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        }
+
+        Spacer(Modifier.height(14.dp))
 
         Card(
             modifier = Modifier
@@ -2458,7 +2593,7 @@ fun TaskCard(
 
             Spacer(Modifier.height(8.dp))
 
-            Text("📅 تاریخ: ${toPersianDigits(task.date)}")
+            Text("📅 تاریخ: ${formatDateForDisplay(task.date, LocalCalendarType.current)}")
             Text("⏰ ${task.startTime} تا ${task.endTime}")
 
             Text(
@@ -2579,6 +2714,105 @@ fun SummaryCard(
     }
 }
 
+
+@Composable
+private fun CalendarDateInputDialog(
+    initialDate: String,
+    calendarType: String,
+    onDismiss: () -> Unit,
+    onSelect: (String) -> Unit
+) {
+    val parts = remember(initialDate, calendarType) {
+        val split = initialDate.split("/")
+        val gregorian = Calendar.getInstance().apply {
+            if (split.size == 3) {
+                set(
+                    split[0].toIntOrNull() ?: get(Calendar.YEAR),
+                    (split[1].toIntOrNull() ?: 1) - 1,
+                    split[2].toIntOrNull() ?: 1,
+                    12, 0, 0
+                )
+            }
+        }
+        val display = createDisplayCalendar(calendarType, gregorian.timeInMillis)
+        Triple(
+            display.get(IcuCalendar.YEAR).toString(),
+            (display.get(IcuCalendar.MONTH) + 1).toString(),
+            display.get(IcuCalendar.DAY_OF_MONTH).toString()
+        )
+    }
+    var year by remember { mutableStateOf(parts.first) }
+    var month by remember { mutableStateOf(parts.second) }
+    var day by remember { mutableStateOf(parts.third) }
+    var invalid by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("انتخاب تاریخ ${calendarTypeName(calendarType)}") },
+        text = {
+            Column {
+                Text(
+                    "سال، ماه و روز را وارد کن.",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontSize = 12.sp
+                )
+                Spacer(Modifier.height(10.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OutlinedTextField(
+                        value = year,
+                        onValueChange = { year = it.filter { ch -> ch.isDigit() }.take(4); invalid = false },
+                        label = { Text("سال") },
+                        modifier = Modifier.weight(1.2f),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = month,
+                        onValueChange = { month = it.filter { ch -> ch.isDigit() }.take(2); invalid = false },
+                        label = { Text("ماه") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = day,
+                        onValueChange = { day = it.filter { ch -> ch.isDigit() }.take(2); invalid = false },
+                        label = { Text("روز") },
+                        modifier = Modifier.weight(1f),
+                        singleLine = true
+                    )
+                }
+                if (invalid) {
+                    Text(
+                        "تاریخ واردشده معتبر نیست.",
+                        color = MaterialTheme.colorScheme.error,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            MasterButton(
+                text = "تأیید تاریخ",
+                onClick = {
+                    val result = displayCalendarDateToGregorianKey(
+                        year.toIntOrNull() ?: 0,
+                        month.toIntOrNull() ?: 0,
+                        day.toIntOrNull() ?: 0,
+                        calendarType
+                    )
+                    if (result == null) invalid = true else onSelect(result)
+                }
+            )
+        },
+        dismissButton = {
+            MasterButton(
+                text = "انصراف",
+                onClick = onDismiss,
+                style = MasterButtonStyle.SECONDARY
+            )
+        }
+    )
+}
+
 // --------------------------------------------------
 // TASK EDITOR
 // --------------------------------------------------
@@ -2590,6 +2824,8 @@ fun TaskEditorDialog(
     onSave: (Task) -> Unit
 ) {
     val context = LocalContext.current
+    val calendarType = LocalCalendarType.current
+    var showCalendarInput by remember { mutableStateOf(false) }
 
     var title by remember(initialTask?.id) {
         mutableStateOf(initialTask?.title ?: "")
@@ -2660,21 +2896,7 @@ fun TaskEditorDialog(
                 MasterButton(
                     text = "📅 انتخاب تاریخ: ${toPersianDigits(date)}",
                     onClick = {
-                        DatePickerDialog(
-                            context,
-                            { _, year, month, day ->
-                                date = String.format(
-                                    Locale.US,
-                                    "%04d/%02d/%02d",
-                                    year,
-                                    month + 1,
-                                    day
-                                )
-                            },
-                            calendar.get(Calendar.YEAR),
-                            calendar.get(Calendar.MONTH),
-                            calendar.get(Calendar.DAY_OF_MONTH)
-                        ).show()
+                        showCalendarInput = true
                     },
                     modifier = Modifier.fillMaxWidth(),
                     style = MasterButtonStyle.SECONDARY
@@ -2841,5 +3063,17 @@ fun TaskEditorDialog(
                 style = MasterButtonStyle.SECONDARY
             )
         }
+
+    if (showCalendarInput) {
+        CalendarDateInputDialog(
+            initialDate = date,
+            calendarType = calendarType,
+            onDismiss = { showCalendarInput = false },
+            onSelect = {
+                date = it
+                showCalendarInput = false
+            }
+        )
+    }
     )
 }
